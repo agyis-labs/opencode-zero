@@ -6,6 +6,9 @@ import type {
   CatalogGroup,
   CaveatTag,
   CooldownEntry,
+  ExplorerFacets,
+  ExplorerFacetTag,
+  FailoverAction,
   FailoverEvent,
   FamilyMeta,
   GroupByAxis,
@@ -84,16 +87,43 @@ const CapabilityTagSchema = Schema.Literals([
   "open_weights",
 ]);
 const RegistrySourceSchema = Schema.Literals(["embedded", "remote", "cache"]);
+const FailoverActionSchema = Schema.Literals(["switch_model", "rotate_credential"]);
+const ExplorerFacetTagSchema = Schema.Literals([
+  "tools",
+  "vision",
+  "reasoning",
+  "context_256k",
+  "context_1m",
+  "zero_only",
+  "include_sandboxes",
+  "include_caveats",
+  "max_0_10",
+]);
+
+const ExplorerFacetsSchema = Schema.Struct({
+  tools: Schema.optional(Schema.Boolean),
+  vision: Schema.optional(Schema.Boolean),
+  reasoning: Schema.optional(Schema.Boolean),
+  minContext256k: Schema.optional(Schema.Boolean),
+  minContext1m: Schema.optional(Schema.Boolean),
+  zeroOnly: Schema.optional(Schema.Boolean),
+  includeSandboxes: Schema.optional(Schema.Boolean),
+  includeCaveats: Schema.optional(Schema.Boolean),
+  maxCost010: Schema.optional(Schema.Boolean),
+});
 
 const ZeroPolicySchema = Schema.Struct({
   enabled: Schema.Boolean,
   hideBillable: Schema.Boolean,
   includeFreePromos: Schema.Boolean,
+  includeFreeSandboxes: Schema.Boolean,
   includePlanIncluded: Schema.Boolean,
   includeUnbilled: Schema.Boolean,
+  requireTools: Schema.Boolean,
   hideBrokenTraps: Schema.Boolean,
   hideDiscontinued: Schema.Boolean,
   hidePrivacyCaveats: Schema.Boolean,
+  offlineMode: Schema.Boolean,
   priceCeiling: PriceCeilingSchema,
   groupBy: GroupByAxisSchema,
   sortBy: SortAxisSchema,
@@ -106,11 +136,14 @@ const ZeroPolicyPatchSchema = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   hideBillable: Schema.optional(Schema.Boolean),
   includeFreePromos: Schema.optional(Schema.Boolean),
+  includeFreeSandboxes: Schema.optional(Schema.Boolean),
   includePlanIncluded: Schema.optional(Schema.Boolean),
   includeUnbilled: Schema.optional(Schema.Boolean),
+  requireTools: Schema.optional(Schema.Boolean),
   hideBrokenTraps: Schema.optional(Schema.Boolean),
   hideDiscontinued: Schema.optional(Schema.Boolean),
   hidePrivacyCaveats: Schema.optional(Schema.Boolean),
+  offlineMode: Schema.optional(Schema.Boolean),
   priceCeiling: Schema.optional(PriceCeilingSchema),
   groupBy: Schema.optional(GroupByAxisSchema),
   sortBy: Schema.optional(SortAxisSchema),
@@ -147,6 +180,8 @@ const FailoverEventSchema = Schema.Struct({
   reason: Schema.String,
   statusCode: Schema.optional(Schema.Number),
   familyID: Schema.String,
+  action: Schema.optional(FailoverActionSchema),
+  credentialID: Schema.optional(Schema.String),
 });
 
 const ZeroStateSchema = Schema.Struct({
@@ -176,6 +211,9 @@ const CatalogEntrySchema = Schema.Struct({
   outputLimit: Schema.Number,
   releaseDate: Schema.optional(Schema.String),
   capabilities: Schema.Array(Schema.String),
+  supportsTools: Schema.optional(Schema.Boolean),
+  providerCategory: Schema.optional(ProviderCategorySchema),
+  badges: Schema.optional(Schema.Array(Schema.String)),
   variants: Schema.Array(Schema.String),
   visible: Schema.Boolean,
   visibilityReason: Schema.String,
@@ -246,6 +284,8 @@ const ListCatalogInputSchema = Schema.Struct({
   sortBy: Schema.optional(SortAxisSchema),
   search: Schema.optional(Schema.String),
   providerID: Schema.optional(Schema.String),
+  facets: Schema.optional(ExplorerFacetsSchema),
+  facetTags: Schema.optional(Schema.Array(ExplorerFacetTagSchema)),
 });
 
 const ListCatalogOutputSchema = Schema.Struct({
@@ -259,6 +299,8 @@ const ListCatalogOutputSchema = Schema.Struct({
 const SyncRegistryInputSchema = Schema.Struct({
   force: Schema.optional(Schema.Boolean),
   url: Schema.optional(Schema.String),
+  providersUrl: Schema.optional(Schema.String),
+  familiesUrl: Schema.optional(Schema.String),
 });
 
 const SyncRegistryOutputSchema = Schema.Struct({
@@ -412,6 +454,9 @@ export type _ZeroContractAlignment = [
   AssertAssignable<CaveatTag, Schema.Schema.Type<typeof CaveatTagSchema>>,
   AssertAssignable<CapabilityTag, Schema.Schema.Type<typeof CapabilityTagSchema>>,
   AssertAssignable<RegistrySource, Schema.Schema.Type<typeof RegistrySourceSchema>>,
+  AssertAssignable<FailoverAction, Schema.Schema.Type<typeof FailoverActionSchema>>,
+  AssertAssignable<ExplorerFacetTag, Schema.Schema.Type<typeof ExplorerFacetTagSchema>>,
+  AssertAssignable<ExplorerFacets, Schema.Schema.Type<typeof ExplorerFacetsSchema>>,
   AssertAssignable<ZeroPolicy, Schema.Schema.Type<typeof ZeroPolicySchema>>,
   AssertAssignable<ZeroDefaultModel, Schema.Schema.Type<typeof ZeroDefaultModelSchema>>,
   AssertAssignable<CooldownEntry, Schema.Schema.Type<typeof CooldownEntrySchema>>,

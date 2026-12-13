@@ -59,6 +59,31 @@ export type CapabilityTag =
 
 export type RegistrySource = "embedded" | "remote" | "cache";
 
+export type FailoverAction = "switch_model" | "rotate_credential";
+
+export type ExplorerFacetTag =
+  | "tools"
+  | "vision"
+  | "reasoning"
+  | "context_256k"
+  | "context_1m"
+  | "zero_only"
+  | "include_sandboxes"
+  | "include_caveats"
+  | "max_0_10";
+
+export interface ExplorerFacets {
+  readonly tools?: boolean | undefined;
+  readonly vision?: boolean | undefined;
+  readonly reasoning?: boolean | undefined;
+  readonly minContext256k?: boolean | undefined;
+  readonly minContext1m?: boolean | undefined;
+  readonly zeroOnly?: boolean | undefined;
+  readonly includeSandboxes?: boolean | undefined;
+  readonly includeCaveats?: boolean | undefined;
+  readonly maxCost010?: boolean | undefined;
+}
+
 export interface ModelCostTier {
   readonly input: number;
   readonly output: number;
@@ -93,6 +118,9 @@ export interface RawModelInput {
   readonly cost?: readonly ModelCostTier[] | undefined;
   readonly experimental?: RawModelExperimental | undefined;
   readonly capabilities?: readonly string[] | undefined;
+  readonly supportsTools?: boolean | undefined;
+  readonly supportsVision?: boolean | undefined;
+  readonly supportsReasoning?: boolean | undefined;
   readonly variants?: readonly string[] | undefined;
   readonly status?: string | undefined;
 }
@@ -101,11 +129,14 @@ export interface ZeroPolicy {
   readonly enabled: boolean;
   readonly hideBillable: boolean;
   readonly includeFreePromos: boolean;
+  readonly includeFreeSandboxes: boolean;
   readonly includePlanIncluded: boolean;
   readonly includeUnbilled: boolean;
+  readonly requireTools: boolean;
   readonly hideBrokenTraps: boolean;
   readonly hideDiscontinued: boolean;
   readonly hidePrivacyCaveats: boolean;
+  readonly offlineMode: boolean;
   readonly priceCeiling: PriceCeiling;
   readonly groupBy: GroupByAxis;
   readonly sortBy: SortAxis;
@@ -118,11 +149,14 @@ export const DEFAULT_ZERO_POLICY: ZeroPolicy = {
   enabled: true,
   hideBillable: true,
   includeFreePromos: true,
+  includeFreeSandboxes: true,
   includePlanIncluded: true,
   includeUnbilled: true,
+  requireTools: true,
   hideBrokenTraps: true,
   hideDiscontinued: true,
   hidePrivacyCaveats: false,
+  offlineMode: false,
   priceCeiling: "off",
   groupBy: "family",
   sortBy: "context_desc",
@@ -146,6 +180,9 @@ export interface CatalogEntry {
   readonly outputLimit: number;
   readonly releaseDate?: string | undefined;
   readonly capabilities: readonly string[];
+  readonly supportsTools?: boolean | undefined;
+  readonly providerCategory?: ProviderCategory | undefined;
+  readonly badges?: readonly string[] | undefined;
   readonly variants: readonly string[];
   readonly visible: boolean;
   readonly visibilityReason: string;
@@ -220,12 +257,26 @@ export interface FailoverEvent {
   readonly reason: string;
   readonly statusCode?: number | undefined;
   readonly familyID: string;
+  readonly action?: FailoverAction | undefined;
+  readonly credentialID?: string | undefined;
 }
 
 export interface ZeroDefaultModel {
   readonly providerID: string;
   readonly modelID: string;
   readonly variant?: string | undefined;
+}
+
+export interface ZeroPluginOptions {
+  readonly policy?: Partial<ZeroPolicy> | undefined;
+  readonly defaultModel?: ZeroDefaultModel | undefined;
+  readonly registryUrl?: string | undefined;
+  readonly providersUrl?: string | undefined;
+  readonly familiesUrl?: string | undefined;
+  readonly offlineMode?: boolean | undefined;
+  readonly autoSyncOnBoot?: boolean | undefined;
+  readonly defaultCooldownMs?: number | undefined;
+  readonly credentialPools?: Readonly<Record<string, readonly string[]>> | undefined;
 }
 
 export interface ZeroState {

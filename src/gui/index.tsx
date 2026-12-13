@@ -1,84 +1,163 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal } from "solid-js";
 import {
   Command,
   ComposerPill,
   Panel,
   Plugin,
   SettingsPage,
-  type ComposerPillTone,
+  type ComposerPillProps,
   type ComposerPillView,
+  type PanelProps,
   type PanelTab,
 } from "@opencode/plugin/gui";
 import { ZeroRpc, type ZeroPolicyPatch } from "../rpc/contract.ts";
-import {
-  DEFAULT_ZERO_POLICY,
-  type GroupByAxis,
-  type PriceCeiling,
-  type SortAxis,
-  type ZeroState,
+import type {
+  CatalogEntry,
+  ExplorerFacets,
+  GroupByAxis,
+  ProviderMeta,
+  SortAxis,
+  ZeroDefaultModel,
+  ZeroState,
 } from "../shared/types.ts";
+import { ZeroCommandDialog } from "./components/ZeroCommandDialog.tsx";
+import { ZeroSettingsPage, ZERO_SETTINGS_ENTRIES } from "./components/ZeroSettingsPage.tsx";
+import { ZeroSidePanel } from "./components/ZeroSidePanel.tsx";
+import {
+  openExternalDocsUrl,
+  setDefaultModelForNewChats,
+  startChatWithModel,
+  switchActiveModel,
+  type AdaptiveScreenLike,
+  type AdaptiveSessionClientLike,
+} from "./model-actions.ts";
+import {
+  buildComposerPillView,
+  DEFAULT_EXPLORER_FACETS,
+  INITIAL_ZERO_STATE,
+  toggleExplorerFacet,
+  type SidePanelTabId,
+} from "./types.ts";
 
-const INITIAL_STATE: ZeroState = {
-  policy: DEFAULT_ZERO_POLICY,
-  registryVersion: "0.0.0",
-  registrySource: "embedded",
-  registryUpdatedAt: "",
-  totalModels: 0,
-  visibleModels: 0,
-  activeCooldowns: [],
-  recentFailovers: [],
-};
-
-const PRICE_CEILING_OPTIONS: ReadonlyArray<{ readonly value: PriceCeiling; readonly label: string }> =
-  [
-    { value: "off", label: "$0 strictly (off)" },
-    { value: "0.10", label: "<= $0.10 / 1M tokens" },
-    { value: "0.25", label: "<= $0.25 / 1M tokens" },
-    { value: "0.50", label: "<= $0.50 / 1M tokens" },
-  ];
-
-const GROUP_BY_OPTIONS: ReadonlyArray<{ readonly value: GroupByAxis; readonly label: string }> = [
-  { value: "family", label: "Model family" },
-  { value: "exact_model", label: "Exact model" },
-  { value: "provider", label: "Provider" },
-  { value: "flat", label: "Flat list" },
-];
-
-const SORT_BY_OPTIONS: ReadonlyArray<{ readonly value: SortAxis; readonly label: string }> = [
-  { value: "context_desc", label: "Context window (largest)" },
-  { value: "context_asc", label: "Context window (smallest)" },
-  { value: "name_asc", label: "Name (A-Z)" },
-  { value: "model_id_asc", label: "Model ID (A-Z)" },
-  { value: "price_asc", label: "Price (lowest)" },
-  { value: "release_desc", label: "Release date (newest)" },
-  { value: "pool_size_desc", label: "Pool size (largest)" },
-];
-
-function formatDefaultModel(state: ZeroState): string {
-  if (state.defaultModel === undefined) {
-    return "Not set";
+function findMatchingEntry(
+  entries: readonly CatalogEntry[],
+  model: ZeroDefaultModel | undefined,
+): CatalogEntry | undefined {
+  if (model === undefined) {
+    return undefined;
   }
-  const suffix =
-    state.defaultModel.variant !== undefined ? ` (${state.defaultModel.variant})` : "";
-  return `${state.defaultModel.providerID}/${state.defaultModel.modelID}${suffix}`;
+  return entries.find(
+    (entry) => entry.providerID === model.providerID && entry.modelID === model.modelID,
+  );
 }
 
 export default Plugin.define({
   setup(ctx) {
-    const [state, setState] = createSignal<ZeroState>(INITIAL_STATE);
+    const [state, setState] = createSignal<ZeroState>(INITIAL_ZERO_STATE);
+    const [entries, setEntries] = createSignal<readonly CatalogEntry[]>([]);
+    const [providers, setProviders] = createSignal<readonly ProviderMeta[]>([]);
+    const [activeTab, setActiveTab] = createSignal<SidePanelTabId>("explorer");
+    const [search, setSearch] = createSignal("");
+    const [groupBy, setGroupBy] = createSignal<GroupByAxis>(INITIAL_ZERO_STATE.policy.groupBy);
+    const [sortBy, setSortBy] = createSignal<SortAxis>(INITIAL_ZERO_STATE.policy.sortBy);
+    const [facets, setFacets] = createSignal<ExplorerFacets>(DEFAULT_EXPLORER_FACETS);
     const [busy, setBusy] = createSignal(false);
     const [lastError, setLastError] = createSignal<string | undefined>(undefined);
+
+    const applyServerState = (next: ZeroState): void => {
+      const prevPolicy = state().policy;
+      setState(next);
+      if (next.policy.groupBy !== prevPolicy.groupBy) {
+        setGroupBy(next.policy.groupBy);
+      }
+      if (next.policy.sortBy !== prevPolicy.sortBy) {
+        setSortBy(next.policy.sortBy);
+      }
+    };
+
+    const getRpc = () => ctx.client.rpc(ZeroRpc);
+
+    const getSessionClient = (): AdaptiveSessionClientLike | undefined => {
+      const client = ctx.client as { readonly session?: AdaptiveSessionClientLike };
+      return client.session;
+    };
+
+    const getCurrentScreen = (override?: AdaptiveScreenLike): AdaptiveScreenLike | undefined => {
+      if (override !== undefined) {
+        return override;
+      }
+      return typeof ctx.screen?.current === "function" ? ctx.screen.current() : undefined;
+    };
+
+    const getCurrentSessionID = (override?: string): string | undefined => {
+      if (override !== undefined && override.length > 0) {
+        return override;
+      }
+      return typeof ctx.sessions?.current === "function" ? ctx.sessions.current()?.id : undefined;
+    };
+
+    const getActiveModel = (screen?: AdaptiveScreenLike): ZeroDefaultModel | undefined => {
+      const resolved = getCurrentScreen(screen);
+      const composerModel =
+        typeof resolved?.composer?.model === "function" ? resolved.composer.model() : undefined;
+      if (composerModel !== undefined) {
+        return {
+          providerID: composerModel.providerID,
+          modelID: composerModel.modelID,
+          ...(composerModel.variant !== undefined ? { variant: composerModel.variant } : {}),
+        };
+      }
+      return state().defaultModel;
+    };
 
     const reportError = (action: string, error: unknown): void => {
       const detail = error instanceof Error ? error.message : String(error);
       setLastError(`${action}: ${detail}`);
     };
 
+    const refreshCatalog = async (): Promise<void> => {
+      const rpc = getRpc();
+      if (typeof rpc.listCatalog !== "function") {
+        return;
+      }
+      try {
+        const res = await rpc.listCatalog(
+          { includeHidden: true, groupBy: "flat" },
+          { signal: ctx.signal },
+        );
+        if (!ctx.signal.aborted) {
+          const flattened = res.groups.flatMap((group) => group.entries);
+          setEntries(flattened);
+        }
+      } catch (error) {
+        if (!ctx.signal.aborted) {
+          reportError("Load catalog failed", error);
+        }
+      }
+    };
+
+    const refreshProviders = async (): Promise<void> => {
+      const rpc = getRpc();
+      if (typeof rpc.listProviders !== "function") {
+        return;
+      }
+      try {
+        const res = await rpc.listProviders({}, { signal: ctx.signal });
+        if (!ctx.signal.aborted) {
+          setProviders(res.providers);
+        }
+      } catch (error) {
+        if (!ctx.signal.aborted) {
+          reportError("Load providers failed", error);
+        }
+      }
+    };
+
     const refreshState = async (): Promise<void> => {
       try {
-        const next = await ctx.client.rpc(ZeroRpc).getState({}, { signal: ctx.signal });
+        const next = await getRpc().getState({}, { signal: ctx.signal });
         if (!ctx.signal.aborted) {
-          setState(next);
+          applyServerState(next);
           setLastError(undefined);
         }
       } catch (error) {
@@ -88,13 +167,25 @@ export default Plugin.define({
       }
     };
 
+    const refreshAll = async (): Promise<void> => {
+      await refreshState();
+      await Promise.all([refreshCatalog(), refreshProviders()]);
+    };
+
     const updatePolicy = async (patch: ZeroPolicyPatch): Promise<void> => {
       setBusy(true);
       try {
-        const next = await ctx.client.rpc(ZeroRpc).setPolicy(patch, { signal: ctx.signal });
+        const next = await getRpc().setPolicy(patch, { signal: ctx.signal });
         if (!ctx.signal.aborted) {
           setState(next);
+          if (patch.groupBy !== undefined) {
+            setGroupBy(next.policy.groupBy);
+          }
+          if (patch.sortBy !== undefined) {
+            setSortBy(next.policy.sortBy);
+          }
           setLastError(undefined);
+          await refreshCatalog();
         }
       } catch (error) {
         if (!ctx.signal.aborted) {
@@ -110,8 +201,8 @@ export default Plugin.define({
     const triggerRegistrySync = async (): Promise<void> => {
       setBusy(true);
       try {
-        await ctx.client.rpc(ZeroRpc).syncRegistry({ force: true }, { signal: ctx.signal });
-        await refreshState();
+        await getRpc().syncRegistry({ force: true }, { signal: ctx.signal });
+        await refreshAll();
       } catch (error) {
         if (!ctx.signal.aborted) {
           reportError("Registry sync failed", error);
@@ -123,73 +214,208 @@ export default Plugin.define({
       }
     };
 
-    const openZeroDialog = (): void => {
-      void refreshState();
-      ctx.dialogs.open((dialog) => (
-        <ctx.ui.Dialog
-          title="OpenCode Zero ($0 Workspace)"
-          description="Manage your $0-first open-model policy, cooldowns, and registry."
-          size="large"
-          footer={
-            <div style={{ display: "flex", gap: "8px" }}>
-              <ctx.ui.Button
-                variant="neutral"
-                busy={busy()}
-                onClick={() => void triggerRegistrySync()}
-              >
-                Sync Registry
-              </ctx.ui.Button>
-              <ctx.ui.Button
-                variant="neutral"
-                onClick={() => {
-                  dialog.close();
-                  ctx.layout.settings("zero");
-                }}
-              >
-                Settings
-              </ctx.ui.Button>
-              <ctx.ui.Button variant="contrast" onClick={dialog.close}>
-                Done
-              </ctx.ui.Button>
-            </div>
+    const handleUseModel = async (
+      entry: CatalogEntry,
+      screenOverride?: AdaptiveScreenLike,
+      sessionIDOverride?: string,
+    ): Promise<void> => {
+      setBusy(true);
+      try {
+        const outcome = await switchActiveModel(
+          {
+            screen: getCurrentScreen(screenOverride),
+            sessionClient: getSessionClient(),
+            currentSessionID: getCurrentSessionID(sessionIDOverride),
+          },
+          {
+            providerID: entry.providerID,
+            modelID: entry.modelID,
+            variant: entry.variants[0],
+            sessionID: sessionIDOverride,
+          },
+        );
+        if (!ctx.signal.aborted) {
+          if (outcome.ok) {
+            setLastError(undefined);
+            ctx.toast.show({
+              title: "Model Switched",
+              description: `${entry.providerID}/${entry.modelID} (${outcome.via})`,
+              variant: "default",
+            });
+          } else {
+            setLastError(outcome.detail ?? "Unable to switch model.");
           }
-        >
-          <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
-            <ctx.ui.Switch
-              label="Zero-Bill Policy Enabled"
-              description="Filter catalog to $0 open models and guard against billable traps."
-              checked={state().policy.enabled}
-              disabled={busy()}
-              onChange={(checked) => void updatePolicy({ enabled: checked })}
-            />
-            <ctx.ui.Switch
-              label="Hide Billable Models"
-              description="Keep paid models and billable routers hidden unless under ceiling."
-              checked={state().policy.hideBillable}
-              disabled={busy()}
-              onChange={(checked) => void updatePolicy({ hideBillable: checked })}
-            />
-            <ctx.ui.Switch
-              label="Auto-Failover on HTTP 429"
-              description="Switch to a healthy same-family $0 sibling when rate-limited."
-              checked={state().policy.autoFailoverOn429}
-              disabled={busy()}
-              onChange={(checked) => void updatePolicy({ autoFailoverOn429: checked })}
-            />
-            <div>
-              <strong>Visible models:</strong> {state().visibleModels} / {state().totalModels}
-            </div>
-            <div>
-              <strong>Default model:</strong> {formatDefaultModel(state())}
-            </div>
-            <div>
-              <strong>Active cooldowns:</strong> {state().activeCooldowns.length}
-            </div>
-            <Show when={lastError()}>
-              {(message) => <div role="alert">{message()}</div>}
-            </Show>
-          </div>
-        </ctx.ui.Dialog>
+        }
+      } catch (error) {
+        if (!ctx.signal.aborted) {
+          reportError("Switch model failed", error);
+        }
+      } finally {
+        if (!ctx.signal.aborted) {
+          setBusy(false);
+        }
+      }
+    };
+
+    const handleSetDefaultModel = async (
+      entry: CatalogEntry,
+      sessionIDOverride?: string,
+    ): Promise<void> => {
+      const rpc = getRpc();
+      if (typeof rpc.setDefaultModel !== "function") {
+        return;
+      }
+      setBusy(true);
+      try {
+        await setDefaultModelForNewChats(
+          (input) => rpc.setDefaultModel(input, { signal: ctx.signal }),
+          {
+            providerID: entry.providerID,
+            modelID: entry.modelID,
+            variant: entry.variants[0],
+            sessionID: getCurrentSessionID(sessionIDOverride),
+          },
+        );
+        if (!ctx.signal.aborted) {
+          setLastError(undefined);
+          await refreshState();
+          ctx.toast.show({
+            title: "Default Model Updated",
+            description: `${entry.providerID}/${entry.modelID}`,
+            variant: "default",
+          });
+        }
+      } catch (error) {
+        if (!ctx.signal.aborted) {
+          reportError("Set default model failed", error);
+        }
+      } finally {
+        if (!ctx.signal.aborted) {
+          setBusy(false);
+        }
+      }
+    };
+
+    const handleStartChat = async (entry: CatalogEntry): Promise<void> => {
+      setBusy(true);
+      try {
+        const outcome = await startChatWithModel(getSessionClient(), {
+          providerID: entry.providerID,
+          modelID: entry.modelID,
+          variant: entry.variants[0],
+          title: `Zero · ${entry.name}`,
+        });
+        if (!ctx.signal.aborted) {
+          if (outcome.ok) {
+            setLastError(undefined);
+            ctx.toast.show({
+              title: "Started New Chat",
+              description: `${entry.providerID}/${entry.modelID}`,
+              variant: "default",
+            });
+          } else {
+            setLastError(outcome.detail ?? "Unable to start new chat.");
+          }
+        }
+      } catch (error) {
+        if (!ctx.signal.aborted) {
+          reportError("Start chat failed", error);
+        }
+      } finally {
+        if (!ctx.signal.aborted) {
+          setBusy(false);
+        }
+      }
+    };
+
+    const handleClearCooldown = async (key?: string): Promise<void> => {
+      const rpc = getRpc();
+      if (typeof rpc.clearCooldown !== "function") {
+        return;
+      }
+      setBusy(true);
+      try {
+        await rpc.clearCooldown(
+          key !== undefined ? { key } : { all: true },
+          { signal: ctx.signal },
+        );
+        if (!ctx.signal.aborted) {
+          setLastError(undefined);
+          await refreshAll();
+        }
+      } catch (error) {
+        if (!ctx.signal.aborted) {
+          reportError("Clear cooldown failed", error);
+        }
+      } finally {
+        if (!ctx.signal.aborted) {
+          setBusy(false);
+        }
+      }
+    };
+
+    const handleFailoverNext = async (
+      target: { readonly fromProviderID: string; readonly fromModelID: string },
+      sessionIDOverride?: string,
+    ): Promise<void> => {
+      const rpc = getRpc();
+      if (typeof rpc.failoverNext !== "function") {
+        return;
+      }
+      setBusy(true);
+      try {
+        const sessionID = getCurrentSessionID(sessionIDOverride);
+        const outcome = await rpc.failoverNext(
+          {
+            fromProviderID: target.fromProviderID,
+            fromModelID: target.fromModelID,
+            reason: "manual_trigger",
+            ...(sessionID !== undefined ? { sessionID } : {}),
+          },
+          { signal: ctx.signal },
+        );
+        if (!ctx.signal.aborted) {
+          setLastError(undefined);
+          ctx.toast.show({
+            title: "Zero Failover",
+            description: `${outcome.event.fromProviderID}/${outcome.event.fromModelID} -> ${outcome.event.toProviderID}/${outcome.event.toModelID}`,
+            variant: "default",
+          });
+          await refreshAll();
+        }
+      } catch (error) {
+        if (!ctx.signal.aborted) {
+          reportError("Failover failed", error);
+        }
+      } finally {
+        if (!ctx.signal.aborted) {
+          setBusy(false);
+        }
+      }
+    };
+
+    const handleOpenDocs = (url: string): void => {
+      openExternalDocsUrl(ctx.system, url);
+    };
+
+    const openZeroDialog = (): void => {
+      void refreshAll();
+      ctx.dialogs.open((dialog) => (
+        <ZeroCommandDialog
+          ui={ctx.ui}
+          state={state()}
+          entries={entries()}
+          providers={providers()}
+          busy={busy()}
+          lastError={lastError()}
+          onUpdatePolicy={(patch) => void updatePolicy(patch)}
+          onSyncRegistry={() => void triggerRegistrySync()}
+          onOpenSettings={() => ctx.layout.settings("zero")}
+          onClose={dialog.close}
+          onUseModel={(entry) => void handleUseModel(entry)}
+          onSetDefault={(entry) => void handleSetDefaultModel(entry)}
+          onStartChat={(entry) => void handleStartChat(entry)}
+        />
       ));
     };
 
@@ -205,93 +431,83 @@ export default Plugin.define({
       id: "zero",
       region: "side",
       list: (input) => (input.open.includes(panelTab.id) ? [panelTab] : []),
-      render: () => (
-        <div style={{ padding: "12px", display: "flex", "flex-direction": "column", gap: "10px" }}>
-          <div style={{ display: "flex", "justify-content": "space-between", "align-items": "center" }}>
-            <strong>OpenCode Zero</strong>
-            <ctx.ui.Button size="small" variant="neutral" onClick={openZeroDialog}>
-              /zero
-            </ctx.ui.Button>
-          </div>
-          <div>
-            Mode: {state().policy.enabled ? "$0 Guard Active" : "Policy Off"}
-          </div>
-          <div>
-            Models: {state().visibleModels} visible / {state().totalModels} total
-          </div>
-          <div>Default: {formatDefaultModel(state())}</div>
-          <div>
-            Registry: v{state().registryVersion} ({state().registrySource})
-          </div>
-          <Show when={state().activeCooldowns.length > 0}>
-            <div>
-              <strong>Active Cooldowns ({state().activeCooldowns.length})</strong>
-              <For each={state().activeCooldowns}>
-                {(entry) => (
-                  <div>
-                    {entry.providerID}/{entry.modelID} ({entry.reason})
-                  </div>
-                )}
-              </For>
-            </div>
-          </Show>
-          <Show when={lastError()}>
-            {(message) => <div role="alert">{message()}</div>}
-          </Show>
-        </div>
+      render: (panelProps: PanelProps) => (
+        <ZeroSidePanel
+          ui={ctx.ui}
+          state={state()}
+          entries={entries()}
+          providers={providers()}
+          activeModel={getActiveModel(panelProps?.screen)}
+          activeTab={activeTab()}
+          search={search()}
+          groupBy={groupBy()}
+          sortBy={sortBy()}
+          facets={facets()}
+          busy={busy()}
+          lastError={lastError()}
+          onSelectTab={setActiveTab}
+          onOpenDialog={openZeroDialog}
+          onSearchChange={setSearch}
+          onGroupByChange={(axis) => setGroupBy(axis)}
+          onSortByChange={(axis) => setSortBy(axis)}
+          onToggleFacet={(key) => setFacets((prev) => toggleExplorerFacet(prev, key))}
+          onUseModel={(entry) =>
+            void handleUseModel(entry, panelProps?.screen, panelProps?.session?.id)
+          }
+          onSetDefault={(entry) => void handleSetDefaultModel(entry, panelProps?.session?.id)}
+          onStartChat={(entry) => void handleStartChat(entry)}
+          onClearCooldown={(key) => void handleClearCooldown(key)}
+          onClearAllCooldowns={() => void handleClearCooldown(undefined)}
+          onFailoverNext={(target) => void handleFailoverNext(target, panelProps?.session?.id)}
+          onOpenDocs={handleOpenDocs}
+        />
       ),
     });
 
     ctx.add(ComposerPill, {
       id: "zero-status",
       order: 10,
-      show: (): ComposerPillView => {
-        const current = state();
-        const cooldownCount = current.activeCooldowns.length;
-        const policyEnabled = current.policy.enabled;
-        const label = policyEnabled
-          ? `$0 · ${current.visibleModels} models`
-          : `Zero Off · ${current.visibleModels}`;
-        const tone: ComposerPillTone | undefined =
-          cooldownCount > 0 ? "warning" : policyEnabled ? "success" : undefined;
+      show: (pillProps: ComposerPillProps): ComposerPillView => {
+        const currentState = state();
+        const activeModel = getActiveModel(pillProps?.screen);
+        const activeEntry = findMatchingEntry(entries(), activeModel);
+        const sessionID = pillProps?.session?.id;
 
-        return {
-          label,
-          icon: "models",
-          ...(tone !== undefined ? { tone } : {}),
-          title: "OpenCode Zero Workspace",
-          rows: [
-            {
-              id: "open-dialog",
-              label: "Open Zero Workspace (/zero)",
-              icon: "sliders",
-              run: openZeroDialog,
-            },
-            {
-              id: "toggle-policy",
-              label: policyEnabled ? "Disable $0 Filter" : "Enable $0 Filter",
-              icon: "shield",
-              run: () => void updatePolicy({ enabled: !policyEnabled }),
-            },
-            {
-              id: "sync-registry",
-              label: "Sync Curated Registry",
-              icon: "refresh",
-              detail: `v${current.registryVersion}`,
-              run: () => void triggerRegistrySync(),
-            },
-          ],
-        };
+        return buildComposerPillView({
+          state: currentState,
+          activeModel,
+          activeEntry,
+          onOpenDialog: openZeroDialog,
+          onTogglePolicy: () => void updatePolicy({ enabled: !currentState.policy.enabled }),
+          onSyncRegistry: () => void triggerRegistrySync(),
+          onOpenSettings: () => ctx.layout.settings("zero"),
+          onFailoverNext:
+            activeModel !== undefined
+              ? () =>
+                  void handleFailoverNext(
+                    {
+                      fromProviderID: activeModel.providerID,
+                      fromModelID: activeModel.modelID,
+                    },
+                    sessionID,
+                  )
+              : undefined,
+          onClearCooldowns:
+            currentState.activeCooldowns.length > 0
+              ? () => void handleClearCooldown(undefined)
+              : undefined,
+        });
       },
     });
 
     ctx.add(Command, {
       id: "zero",
       title: "Zero Workspace",
-      description: "Open the $0-first model workspace and policy controls",
+      description: "Open the $0-first model picker, policy controls, and failover status",
       keywords: "zero free models openrouter failover policy",
       group: "Zero",
       section: "model",
+      bind: "mod+shift+z",
       slash: {
         name: "zero",
       },
@@ -304,125 +520,31 @@ export default Plugin.define({
       id: "zero",
       title: "Zero",
       icon: "models",
-      entries: [
-        {
-          id: "zero",
-          title: "Zero",
-          description: "$0-first open-model workspace settings",
-          keywords: "zero free open models failover",
-        },
-        {
-          id: "zero.enabled",
-          title: "Zero-Bill Policy",
-          description: "Enable or disable the $0-first catalog filter",
-        },
-        {
-          id: "zero.priceCeiling",
-          title: "Price Ceiling",
-          description: "Optional max $/1M token ceiling for low-cost models",
-        },
-        {
-          id: "zero.autoFailover",
-          title: "Auto-Failover on 429",
-          description: "Automatically switch to a healthy sibling on rate limit",
-        },
-      ],
+      entries: ZERO_SETTINGS_ENTRIES,
       render: () => (
-        <ctx.ui.SettingsLayout
-          title="Zero"
-          description="Configure $0-first model visibility, grouping, sorting, and 429 failover."
-          actions={
-            <ctx.ui.Button
-              variant="neutral"
-              busy={busy()}
-              onClick={() => void triggerRegistrySync()}
-            >
-              Sync Registry
-            </ctx.ui.Button>
-          }
-        >
-          <ctx.ui.SettingsSection title="Zero-Bill Guard">
-            <ctx.ui.SettingsRow
-              id="zero.enabled"
-              title="Enable Zero-Bill Policy"
-              description="Filter the catalog to $0 open models and hide billable traps."
-            >
-              <ctx.ui.Switch
-                label="Enable Zero-Bill Policy"
-                hideLabel
-                checked={state().policy.enabled}
-                disabled={busy()}
-                onChange={(checked) => void updatePolicy({ enabled: checked })}
-              />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow
-              id="zero.priceCeiling"
-              title="Price Ceiling"
-              description="Allow low-cost models up to this $/1M token threshold."
-            >
-              <ctx.ui.Select
-                label="Price Ceiling"
-                options={PRICE_CEILING_OPTIONS}
-                value={state().policy.priceCeiling}
-                disabled={busy()}
-                onChange={(value) => void updatePolicy({ priceCeiling: value })}
-              />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow
-              id="zero.autoFailover"
-              title="Auto-Failover on HTTP 429"
-              description="Switch to a healthy same-family $0 sibling on rate limit."
-            >
-              <ctx.ui.Switch
-                label="Auto-Failover on HTTP 429"
-                hideLabel
-                checked={state().policy.autoFailoverOn429}
-                disabled={busy()}
-                onChange={(checked) => void updatePolicy({ autoFailoverOn429: checked })}
-              />
-            </ctx.ui.SettingsRow>
-          </ctx.ui.SettingsSection>
-          <ctx.ui.SettingsSection title="Catalog Organization">
-            <ctx.ui.SettingsRow
-              title="Group Models By"
-              description="Organize models by canonical family, exact model, provider, or flat."
-            >
-              <ctx.ui.Select
-                label="Group Models By"
-                options={GROUP_BY_OPTIONS}
-                value={state().policy.groupBy}
-                disabled={busy()}
-                onChange={(value) => void updatePolicy({ groupBy: value })}
-              />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow
-              title="Sort Models By"
-              description="Default ordering for catalog groups and entries."
-            >
-              <ctx.ui.Select
-                label="Sort Models By"
-                options={SORT_BY_OPTIONS}
-                value={state().policy.sortBy}
-                disabled={busy()}
-                onChange={(value) => void updatePolicy({ sortBy: value })}
-              />
-            </ctx.ui.SettingsRow>
-          </ctx.ui.SettingsSection>
-        </ctx.ui.SettingsLayout>
+        <ZeroSettingsPage
+          ui={ctx.ui}
+          state={state()}
+          busy={busy()}
+          lastError={lastError()}
+          onUpdatePolicy={(patch) => void updatePolicy(patch)}
+          onSyncRegistry={() => void triggerRegistrySync()}
+        />
       ),
     });
 
-    const stopStateEvents = ctx.client.rpc(ZeroRpc).events.on(
+    const stopStateEvents = getRpc().events.on(
       "stateChanged",
       (event) => {
         if (!ctx.signal.aborted) {
-          setState(event.data.state);
+          applyServerState(event.data.state);
+          void refreshCatalog();
         }
       },
       { signal: ctx.signal },
     );
 
-    const stopFailoverEvents = ctx.client.rpc(ZeroRpc).events.on(
+    const stopFailoverEvents = getRpc().events.on(
       "failoverTriggered",
       (event) => {
         if (!ctx.signal.aborted) {
@@ -437,7 +559,7 @@ export default Plugin.define({
       { signal: ctx.signal },
     );
 
-    void refreshState();
+    void refreshAll();
 
     return () => {
       stopStateEvents();

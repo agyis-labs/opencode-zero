@@ -1,0 +1,537 @@
+{
+  "schemaVersion": "1.0.0",
+  "registryType": "families",
+  "updatedAt": "2026-12-13T00:00:00Z",
+  "families": [
+    {
+      "id": "gemma-4-31b-it",
+      "displayName": "Gemma 4 31B IT",
+      "vendor": "Google",
+      "aliases": ["google/gemma-4-31b-it", "gemma-4-31b", "gemma4-31b-it"],
+      "capabilities": ["chat", "code", "reasoning", "vision", "tool_use", "long_context", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2026-04-02",
+      "openWeights": true
+    },
+    {
+      "id": "nemotron-3-ultra-550b-a55b",
+      "displayName": "Nemotron 3 Ultra 550B A55B",
+      "vendor": "NVIDIA",
+      "aliases": ["nvidia/nemotron-3-ultra-550b-a55b", "nemotron-3-ultra", "nemotron-3-ultra-550b"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "long_context", "moe", "open_weights"],
+      "contextWindow": 1048576,
+      "releaseDate": "2026-05-18",
+      "openWeights": true
+    },
+    {
+      "id": "nemotron-3.5-lightning",
+      "displayName": "Nemotron 3.5 Lightning",
+      "vendor": "NVIDIA",
+      "aliases": ["nvidia/nemotron-3.5-lightning", "nemotron-3-5-lightning", "nemotron-lightning"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "fast", "long_context", "open_weights"],
+      "contextWindow": 524288,
+      "releaseDate": "2026-09-10",
+      "openWeights": true
+    },
+    {
+      "id": "gemma-4-26b-a4b-it",
+      "displayName": "Gemma 4 26B A4B IT",
+      "vendor": "Google",
+      "aliases": ["google/gemma-4-26b-a4b-it", "gemma-4-26b-a4b", "gemma4-26b"],
+      "capabilities": ["chat", "code", "vision", "tool_use", "fast", "moe", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2026-04-02",
+      "openWeights": true
+    },
+    {
+      "id": "gemma-4-e4b-it",
+      "displayName": "Gemma 4 E4B IT",
+      "vendor": "Google",
+      "aliases": ["google/gemma-4-e4b-it", "gemma-4-e4b"],
+      "capabilities": ["chat", "vision", "fast", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2026-04-02",
+      "openWeights": true
+    },
+    {
+      "id": "gemma-3-27b-it",
+      "displayName": "Gemma 3 27B IT",
+      "vendor": "Google",
+      "aliases": ["google/gemma-3-27b-it", "gemma-3-27b"],
+      "capabilities": ["chat", "vision", "multilingual", "long_context", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-03-12",
+      "openWeights": true
+    },
+    {
+      "id": "gemma-3-12b-it",
+      "displayName": "Gemma 3 12B IT",
+      "vendor": "Google",
+      "aliases": ["google/gemma-3-12b-it", "gemma-3-12b"],
+      "capabilities": ["chat", "vision", "fast", "multilingual", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-03-12",
+      "openWeights": true
+    },
+    {
+      "id": "nemotron-3-super-120b-a12b",
+      "displayName": "Nemotron 3 Super 120B A12B",
+      "vendor": "NVIDIA",
+      "aliases": ["nvidia/nemotron-3-super-120b-a12b", "nemotron-3-super"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "moe", "long_context", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2026-03-15",
+      "openWeights": true
+    },
+    {
+      "id": "nemotron-3-nano-30b-a3b",
+      "displayName": "Nemotron 3 Nano 30B A3B",
+      "vendor": "NVIDIA",
+      "aliases": ["nvidia/nemotron-3-nano-30b-a3b", "nemotron-3-nano"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "fast", "moe", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2025-12-15",
+      "openWeights": true
+    },
+    {
+      "id": "llama-3.3-nemotron-super-49b",
+      "displayName": "Llama 3.3 Nemotron Super 49B",
+      "vendor": "NVIDIA",
+      "aliases": ["nvidia/llama-3.3-nemotron-super-49b-v1", "nemotron-super-49b"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-03-18",
+      "openWeights": true
+    },
+    {
+      "id": "deepseek-r1",
+      "displayName": "DeepSeek R1",
+      "vendor": "DeepSeek",
+      "aliases": ["deepseek/deepseek-r1", "deepseek-r1-0528", "deepseek-reasoner"],
+      "capabilities": ["chat", "code", "reasoning", "moe", "long_context", "open_weights"],
+      "contextWindow": 163840,
+      "releaseDate": "2025-05-28",
+      "openWeights": true
+    },
+    {
+      "id": "deepseek-v3",
+      "displayName": "DeepSeek V3",
+      "vendor": "DeepSeek",
+      "aliases": ["deepseek/deepseek-chat-v3-0324", "deepseek-v3-0324", "deepseek-chat"],
+      "capabilities": ["chat", "code", "tool_use", "moe", "long_context", "open_weights"],
+      "contextWindow": 163840,
+      "releaseDate": "2025-03-24",
+      "openWeights": true
+    },
+    {
+      "id": "deepseek-v3.1",
+      "displayName": "DeepSeek V3.1",
+      "vendor": "DeepSeek",
+      "aliases": ["deepseek/deepseek-v3.1", "deepseek-v3-1", "deepseek-v3.1-terminus"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "moe", "long_context", "open_weights"],
+      "contextWindow": 163840,
+      "releaseDate": "2025-08-21",
+      "openWeights": true
+    },
+    {
+      "id": "deepseek-v3.2",
+      "displayName": "DeepSeek V3.2",
+      "vendor": "DeepSeek",
+      "aliases": ["deepseek/deepseek-v3.2", "deepseek-v3.2-exp", "deepseek-v3-2"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "moe", "long_context", "open_weights"],
+      "contextWindow": 163840,
+      "releaseDate": "2025-12-01",
+      "openWeights": true
+    },
+    {
+      "id": "deepseek-r1-distill-llama-70b",
+      "displayName": "DeepSeek R1 Distill Llama 70B",
+      "vendor": "DeepSeek",
+      "aliases": ["deepseek/deepseek-r1-distill-llama-70b", "r1-distill-llama-70b"],
+      "capabilities": ["chat", "code", "reasoning", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-01-20",
+      "openWeights": true
+    },
+    {
+      "id": "deepseek-r1-distill-qwen-32b",
+      "displayName": "DeepSeek R1 Distill Qwen 32B",
+      "vendor": "DeepSeek",
+      "aliases": ["deepseek/deepseek-r1-distill-qwen-32b", "r1-distill-qwen-32b"],
+      "capabilities": ["chat", "code", "reasoning", "fast", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-01-20",
+      "openWeights": true
+    },
+    {
+      "id": "qwen-3-coder-480b-a35b",
+      "displayName": "Qwen3 Coder 480B A35B",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwen3-coder", "qwen3-coder-480b-a35b-instruct", "qwen-3-coder"],
+      "capabilities": ["chat", "code", "tool_use", "long_context", "moe", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2025-07-22",
+      "openWeights": true
+    },
+    {
+      "id": "qwen-3-235b-a22b",
+      "displayName": "Qwen3 235B A22B",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwen3-235b-a22b", "qwen3-235b-a22b-2507"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "multilingual", "moe", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2025-04-29",
+      "openWeights": true
+    },
+    {
+      "id": "qwen-3-32b",
+      "displayName": "Qwen3 32B",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwen3-32b", "qwen3-32b"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "fast", "multilingual", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-04-29",
+      "openWeights": true
+    },
+    {
+      "id": "qwen-3-30b-a3b",
+      "displayName": "Qwen3 30B A3B",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwen3-30b-a3b", "qwen3-30b-a3b"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "fast", "moe", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2025-04-29",
+      "openWeights": true
+    },
+    {
+      "id": "qwen-3-14b",
+      "displayName": "Qwen3 14B",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwen3-14b", "qwen3-14b"],
+      "capabilities": ["chat", "code", "reasoning", "fast", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-04-29",
+      "openWeights": true
+    },
+    {
+      "id": "qwen-3-next-80b-a3b",
+      "displayName": "Qwen3 Next 80B A3B",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwen3-next-80b-a3b-instruct", "qwen3-next-80b-a3b"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "fast", "long_context", "moe", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2025-09-11",
+      "openWeights": true
+    },
+    {
+      "id": "qwen-2.5-coder-32b",
+      "displayName": "Qwen 2.5 Coder 32B Instruct",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwen-2.5-coder-32b-instruct", "qwen2.5-coder-32b"],
+      "capabilities": ["chat", "code", "fast", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2024-11-11",
+      "openWeights": true
+    },
+    {
+      "id": "qwen-2.5-72b-instruct",
+      "displayName": "Qwen 2.5 72B Instruct",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwen-2.5-72b-instruct", "qwen2.5-72b"],
+      "capabilities": ["chat", "code", "multilingual", "tool_use", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2024-09-19",
+      "openWeights": true
+    },
+    {
+      "id": "qwen-2.5-vl-72b-instruct",
+      "displayName": "Qwen 2.5 VL 72B Instruct",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwen2.5-vl-72b-instruct", "qwen-2.5-vl-72b"],
+      "capabilities": ["chat", "vision", "multilingual", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-01-26",
+      "openWeights": true
+    },
+    {
+      "id": "qwq-32b",
+      "displayName": "QwQ 32B",
+      "vendor": "Alibaba",
+      "aliases": ["qwen/qwq-32b", "qwq-32b-preview"],
+      "capabilities": ["chat", "code", "reasoning", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-03-06",
+      "openWeights": true
+    },
+    {
+      "id": "llama-4-maverick",
+      "displayName": "Llama 4 Maverick 17B 128E",
+      "vendor": "Meta",
+      "aliases": ["meta-llama/llama-4-maverick", "llama-4-maverick-17b-128e-instruct"],
+      "capabilities": ["chat", "code", "vision", "tool_use", "long_context", "moe", "open_weights"],
+      "contextWindow": 1048576,
+      "releaseDate": "2025-04-05",
+      "openWeights": true
+    },
+    {
+      "id": "llama-4-scout",
+      "displayName": "Llama 4 Scout 17B 16E",
+      "vendor": "Meta",
+      "aliases": ["meta-llama/llama-4-scout", "llama-4-scout-17b-16e-instruct"],
+      "capabilities": ["chat", "code", "vision", "fast", "long_context", "moe", "open_weights"],
+      "contextWindow": 1048576,
+      "releaseDate": "2025-04-05",
+      "openWeights": true
+    },
+    {
+      "id": "llama-3.3-70b-instruct",
+      "displayName": "Llama 3.3 70B Instruct",
+      "vendor": "Meta",
+      "aliases": ["meta-llama/llama-3.3-70b-instruct", "llama-3.3-70b", "llama3.3-70b"],
+      "capabilities": ["chat", "code", "tool_use", "multilingual", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2024-12-06",
+      "openWeights": true
+    },
+    {
+      "id": "llama-3.1-8b-instruct",
+      "displayName": "Llama 3.1 8B Instruct",
+      "vendor": "Meta",
+      "aliases": ["meta-llama/llama-3.1-8b-instruct", "llama3.1-8b"],
+      "capabilities": ["chat", "fast", "tool_use", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2024-07-23",
+      "openWeights": true
+    },
+    {
+      "id": "llama-3.2-11b-vision-instruct",
+      "displayName": "Llama 3.2 11B Vision Instruct",
+      "vendor": "Meta",
+      "aliases": ["meta-llama/llama-3.2-11b-vision-instruct", "llama-3.2-11b-vision"],
+      "capabilities": ["chat", "vision", "fast", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2024-09-25",
+      "openWeights": true
+    },
+    {
+      "id": "gpt-oss-120b",
+      "displayName": "GPT-OSS 120B",
+      "vendor": "OpenAI",
+      "aliases": ["openai/gpt-oss-120b", "gpt-oss-120b-instruct"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "moe", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-08-05",
+      "openWeights": true
+    },
+    {
+      "id": "gpt-oss-20b",
+      "displayName": "GPT-OSS 20B",
+      "vendor": "OpenAI",
+      "aliases": ["openai/gpt-oss-20b", "gpt-oss-20b-instruct"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "fast", "moe", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-08-05",
+      "openWeights": true
+    },
+    {
+      "id": "glm-4.5-air",
+      "displayName": "GLM-4.5 Air",
+      "vendor": "Zhipu AI",
+      "aliases": ["z-ai/glm-4.5-air", "glm-4-5-air"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "fast", "moe", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-07-28",
+      "openWeights": true
+    },
+    {
+      "id": "glm-4.6",
+      "displayName": "GLM-4.6",
+      "vendor": "Zhipu AI",
+      "aliases": ["z-ai/glm-4.6", "glm-4-6"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "long_context", "moe", "open_weights"],
+      "contextWindow": 200000,
+      "releaseDate": "2025-09-30",
+      "openWeights": true
+    },
+    {
+      "id": "glm-4.7-flash",
+      "displayName": "GLM-4.7 Flash",
+      "vendor": "Zhipu AI",
+      "aliases": ["z-ai/glm-4.7-flash", "glm-4-7-flash"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "fast", "open_weights"],
+      "contextWindow": 200000,
+      "releaseDate": "2026-01-19",
+      "openWeights": true
+    },
+    {
+      "id": "kimi-k2",
+      "displayName": "Kimi K2 Instruct",
+      "vendor": "Moonshot AI",
+      "aliases": ["moonshotai/kimi-k2", "kimi-k2-0905", "kimi-k2-instruct"],
+      "capabilities": ["chat", "code", "tool_use", "long_context", "moe", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2025-07-11",
+      "openWeights": true
+    },
+    {
+      "id": "kimi-k2-thinking",
+      "displayName": "Kimi K2 Thinking",
+      "vendor": "Moonshot AI",
+      "aliases": ["moonshotai/kimi-k2-thinking", "kimi-k2-reasoner"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "long_context", "moe", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2025-11-06",
+      "openWeights": true
+    },
+    {
+      "id": "minimax-m2",
+      "displayName": "MiniMax M2",
+      "vendor": "MiniMax",
+      "aliases": ["minimax/minimax-m2", "minimax-m2.1", "minimax-m2-free"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "long_context", "moe", "open_weights"],
+      "contextWindow": 204800,
+      "releaseDate": "2025-10-27",
+      "openWeights": true
+    },
+    {
+      "id": "mistral-small-3.2-24b",
+      "displayName": "Mistral Small 3.2 24B Instruct",
+      "vendor": "Mistral AI",
+      "aliases": ["mistralai/mistral-small-3.2-24b-instruct", "mistral-small-3.2-24b"],
+      "capabilities": ["chat", "code", "vision", "tool_use", "fast", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-06-20",
+      "openWeights": true
+    },
+    {
+      "id": "devstral-small-2505",
+      "displayName": "Devstral Small",
+      "vendor": "Mistral AI",
+      "aliases": ["mistralai/devstral-small", "devstral-small-2507", "devstral-2"],
+      "capabilities": ["chat", "code", "tool_use", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-05-21",
+      "openWeights": true
+    },
+    {
+      "id": "mistral-nemo-12b",
+      "displayName": "Mistral Nemo 12B",
+      "vendor": "Mistral AI",
+      "aliases": ["mistralai/mistral-nemo", "mistral-nemo-instruct-2407"],
+      "capabilities": ["chat", "fast", "multilingual", "tool_use", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2024-07-18",
+      "openWeights": true
+    },
+    {
+      "id": "codestral-2501",
+      "displayName": "Codestral 25.01",
+      "vendor": "Mistral AI",
+      "aliases": ["mistralai/codestral-2501", "codestral-latest"],
+      "capabilities": ["code", "fast", "long_context"],
+      "contextWindow": 262144,
+      "releaseDate": "2025-01-13",
+      "openWeights": false
+    },
+    {
+      "id": "phi-4-reasoning-plus",
+      "displayName": "Phi-4 Reasoning Plus",
+      "vendor": "Microsoft",
+      "aliases": ["microsoft/phi-4-reasoning-plus", "phi-4-reasoning"],
+      "capabilities": ["chat", "code", "reasoning", "fast", "open_weights"],
+      "contextWindow": 32768,
+      "releaseDate": "2025-04-30",
+      "openWeights": true
+    },
+    {
+      "id": "phi-4-multimodal-instruct",
+      "displayName": "Phi-4 Multimodal Instruct",
+      "vendor": "Microsoft",
+      "aliases": ["microsoft/phi-4-multimodal-instruct", "phi-4-multimodal"],
+      "capabilities": ["chat", "vision", "fast", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-02-26",
+      "openWeights": true
+    },
+    {
+      "id": "command-a-03-2025",
+      "displayName": "Command A (03-2025)",
+      "vendor": "Cohere",
+      "aliases": ["cohere/command-a", "command-a-03-2025"],
+      "capabilities": ["chat", "code", "tool_use", "multilingual", "long_context", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2025-03-13",
+      "openWeights": true
+    },
+    {
+      "id": "command-r-plus-08-2024",
+      "displayName": "Command R+ (08-2024)",
+      "vendor": "Cohere",
+      "aliases": ["cohere/command-r-plus-08-2024", "command-r-plus"],
+      "capabilities": ["chat", "tool_use", "multilingual", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2024-08-30",
+      "openWeights": true
+    },
+    {
+      "id": "hermes-3-llama-3.1-405b",
+      "displayName": "Hermes 3 Llama 3.1 405B",
+      "vendor": "Nous Research",
+      "aliases": ["nousresearch/hermes-3-llama-3.1-405b", "hermes-3-405b"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2024-08-15",
+      "openWeights": true
+    },
+    {
+      "id": "granite-3.3-8b-instruct",
+      "displayName": "Granite 3.3 8B Instruct",
+      "vendor": "IBM",
+      "aliases": ["ibm-granite/granite-3.3-8b-instruct", "granite-3.3-8b"],
+      "capabilities": ["chat", "code", "reasoning", "tool_use", "fast", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2025-04-16",
+      "openWeights": true
+    },
+    {
+      "id": "step-3.5-flash",
+      "displayName": "Step 3.5 Flash",
+      "vendor": "StepFun",
+      "aliases": ["stepfun/step-3.5-flash", "step-3-5-flash"],
+      "capabilities": ["chat", "code", "reasoning", "fast", "long_context", "open_weights"],
+      "contextWindow": 262144,
+      "releaseDate": "2026-02-02",
+      "openWeights": true
+    },
+    {
+      "id": "trinity-large-preview",
+      "displayName": "Trinity Large Preview",
+      "vendor": "Arcee AI",
+      "aliases": ["arcee-ai/trinity-large-preview", "trinity-large"],
+      "capabilities": ["chat", "code", "tool_use", "long_context", "moe", "open_weights"],
+      "contextWindow": 131072,
+      "releaseDate": "2026-01-28",
+      "openWeights": true
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "displayName": "Gemini 2.5 Flash (Unbilled Tier)",
+      "vendor": "Google",
+      "aliases": ["google/gemini-2.5-flash", "gemini-2.5-flash-preview"],
+      "capabilities": ["chat", "code", "reasoning", "vision", "tool_use", "fast", "long_context"],
+      "contextWindow": 1048576,
+      "releaseDate": "2025-06-17",
+      "openWeights": false
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "displayName": "Gemini 2.5 Pro (Unbilled Tier)",
+      "vendor": "Google",
+      "aliases": ["google/gemini-2.5-pro", "gemini-2.5-pro-exp-03-25"],
+      "capabilities": ["chat", "code", "reasoning", "vision", "tool_use", "long_context"],
+      "contextWindow": 1048576,
+      "releaseDate": "2025-06-17",
+      "openWeights": false
+    }
+  ]
+}

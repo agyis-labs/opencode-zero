@@ -1,0 +1,42 @@
+{
+  "name": "@agyis-labs/opencode-zero",
+  "version": "0.1.0",
+  "description": "$0-first open-model workspace plugin for OpenCode",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/server/index.ts",
+    "./tui": "./src/tui/index.tsx",
+    "./gui-experimental": "./dist/gui-experimental.cjs",
+    "./rpc": "./src/rpc/contract.ts"
+  },
+  "files": [
+    "src",
+    "dist",
+    "registry",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "test": "bun test",
+    "fitness": "bun run scripts/check-fitness.ts",
+    "verify": "bun run typecheck && bun run build && bun test && bun run fitness"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": "^2.5.1"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.5.1",
+    "@opentui/core": "^0.8.0",
+    "@opentui/solid": "^0.8.0",
+    "@solidjs/testing-library": "^0.8.10",
+    "@types/bun": "latest",
+    "happy-dom": "^17.0.0",
+    "solid-js": "^1.9.5",
+    "typescript": "^5.8.3",
+    "vite": "^6.2.0",
+    "vite-plugin-solid": "^2.11.0"
+  }
+}

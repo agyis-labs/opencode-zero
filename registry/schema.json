@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/agyis-labs/opencode-zero/main/registry/schema.json",
+  "title": "OpenCode Zero Registry Schema",
+  "description": "Strict schema validating curated provider (providers.json) and canonical model family (families.json) seed registries for @agyis-labs/opencode-zero.",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/ProvidersRegistry" },
+    { "$ref": "#/$defs/FamiliesRegistry" }
+  ],
+  "$defs": {
+    "ProviderCategory": {
+      "type": "string",
+      "enum": [
+        "free_router",
+        "billable_router",
+        "free_sandbox",
+        "plan_included",
+        "unbilled",
+        "broken_trap",
+        "discontinued_trap"
+      ]
+    },
+    "ProviderStatus": {
+      "type": "string",
+      "enum": [
+        "active",
+        "caveated",
+        "billable",
+        "broken",
+        "discontinued"
+      ]
+    },
+    "CaveatTag": {
+      "type": "string",
+      "enum": [
+        "privacy_logging",
+        "non_commercial",
+        "phone_verification",
+        "regional_restriction",
+        "web_only",
+        "cli_only_403",
+        "rate_limited",
+        "billable_routing",
+        "plan_quota",
+        "discontinued_free_tier",
+        "oauth_revoked",
+        "terms_restriction"
+      ]
+    },
+    "ProviderRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "category",
+        "status",
+        "zeroEligible",
+        "billableRisk",
+        "aliases",
+        "caveats",
+        "notes"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9._/-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2
+        },
+        "category": { "$ref": "#/$defs/ProviderCategory" },
+        "status": { "$ref": "#/$defs/ProviderStatus" },
+        "zeroEligible": { "type": "boolean" },
+        "billableRisk": { "type": "boolean" },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "quotaSummary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "caveats": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CaveatTag" },
+          "uniqueItems": true
+        },
+        "docsUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 4
+        }
+      }
+    },
+    "CapabilityTag": {
+      "type": "string",
+      "enum": [
+        "chat",
+        "code",
+        "reasoning",
+        "vision",
+        "tool_use",
+        "long_context",
+        "multilingual",
+        "fast",
+        "moe",
+        "open_weights"
+      ]
+    },
+    "FamilyRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "displayName",
+        "vendor",
+        "aliases",
+        "capabilities",
+        "contextWindow",
+        "openWeights"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "pattern": "^[a-z0-9][a-z0-9._-]*$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2
+        },
+        "vendor": {
+          "type": "string",
+          "minLength": 2
+        },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "capabilities": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CapabilityTag" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "contextWindow": {
+          "type": "integer",
+          "minimum": 4096
+        },
+        "releaseDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"
+        },
+        "openWeights": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ProvidersRegistry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "registryType", "updatedAt", "providers"],
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "registryType": {
+          "const": "providers"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "providers": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/ProviderRecord" }
+        }
+      }
+    },
+    "FamiliesRegistry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "registryType", "updatedAt", "families"],
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "registryType": {
+          "const": "families"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "families": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/FamilyRecord" }
+        }
+      }
+    }
+  }
+}

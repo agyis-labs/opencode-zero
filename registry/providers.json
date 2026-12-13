@@ -148,7 +148,7 @@
       "status": "active",
       "zeroEligible": true,
       "billableRisk": false,
-      "aliases": ["copilot-free", "github-copilot/free"],
+      "aliases": ["github-copilot", "copilot-free", "github-copilot/free"],
       "quotaSummary": "Monthly plan-included completion and chat allowance",
       "caveats": ["plan_quota"],
       "docsUrl": "https://docs.github.com/en/copilot",

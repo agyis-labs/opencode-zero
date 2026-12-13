@@ -150,7 +150,7 @@ export const DEFAULT_ZERO_POLICY: ZeroPolicy = {
   hideBillable: true,
   includeFreePromos: true,
   includeFreeSandboxes: true,
-  includePlanIncluded: true,
+  includePlanIncluded: false,
   includeUnbilled: true,
   requireTools: true,
   hideBrokenTraps: true,

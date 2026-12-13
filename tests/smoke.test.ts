@@ -7,6 +7,7 @@ import { testRender } from "@opentui/solid";
 import * as pluginRpc from "@opencode/plugin/rpc";
 import { Window } from "happy-dom";
 import { ZeroRpc } from "../src/rpc/contract.ts";
+import { parseCliArgs, summarizeZeroState } from "../scripts/live-smoke.ts";
 import serverPlugin from "../src/server/index.ts";
 import {
   classifyTier,
@@ -728,5 +729,45 @@ describe("scripts/check-fitness.ts and dist/gui-experimental.cjs bundle external
     }
     expect(found.length).toBeGreaterThan(0);
     expect(disallowed).toEqual([]);
+  });
+
+  test("scripts/live-smoke.ts parses CLI flags, summarizes ZeroState, and passes --help and hermetic --daemon smoke", async () => {
+    expect(parseCliArgs([])).toEqual({ standalone: true, daemon: false, serverUrl: "http://127.0.0.1:4096", help: false });
+    expect(parseCliArgs(["--daemon", "--server", "http://127.0.0.1:4999/"])).toEqual({
+      standalone: false,
+      daemon: true,
+      serverUrl: "http://127.0.0.1:4999",
+      help: false,
+    });
+    expect(parseCliArgs(["--help"]).help).toBe(true);
+    expect(() => parseCliArgs(["--server"])).toThrow("Missing URL after --server");
+    expect(() => parseCliArgs(["--bogus"])).toThrow("Unknown argument: --bogus");
+    expect(summarizeZeroState({ data: { policy: DEFAULT_ZERO_POLICY, registryVersion: "1.0.0", registrySource: "embedded", totalModels: 10, visibleModels: 4, activeCooldowns: [] } })).toContain("includePlanIncluded=false");
+
+    const helpProc = Bun.spawnSync(["bun", "run", "scripts/live-smoke.ts", "--help"], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+    expect(helpProc.exitCode).toBe(0);
+    expect(helpProc.stdout.toString("utf8")).toContain("Usage: bun run live-smoke");
+
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === "/api/plugin") return Response.json({ data: [{ id: "@agyis-labs/opencode-zero" }] });
+        if (path === "/api/rpc/opencode-zero/getState") {
+          return Response.json({ data: { policy: DEFAULT_ZERO_POLICY, registryVersion: "1.0.0", registrySource: "embedded", totalModels: 5, visibleModels: 3, activeCooldowns: [] } });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+    try {
+      const proc = Bun.spawn(["bun", "run", "scripts/live-smoke.ts", "--daemon", `--server=http://127.0.0.1:${server.port}`], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+      expect(await proc.exited).toBe(0);
+      const stdout = await new Response(proc.stdout).text();
+      expect(stdout).toContain("[daemon] PASS");
+      expect(stdout).toContain("plugins=1");
+      expect(stdout).toContain("includePlanIncluded=false");
+    } finally {
+      server.stop(true);
+    }
   });
 });

@@ -10,6 +10,7 @@ import {
   PolicyStore,
   type ZeroStorageAdapter,
 } from "../src/server/policy-store.ts";
+import { loadBundledRegistry } from "../src/server/registry-sync.ts";
 import {
   classifyTier,
   evaluatePolicyVisibility,
@@ -86,7 +87,7 @@ describe("Pillar 1: Zero-Bill & Caveat Policy Defaults", () => {
     expect(DEFAULT_ZERO_POLICY.requireTools).toBe(true);
     expect(DEFAULT_ZERO_POLICY.includeFreePromos).toBe(true);
     expect(DEFAULT_ZERO_POLICY.includeFreeSandboxes).toBe(true);
-    expect(DEFAULT_ZERO_POLICY.includePlanIncluded).toBe(true);
+    expect(DEFAULT_ZERO_POLICY.includePlanIncluded).toBe(false);
     expect(DEFAULT_ZERO_POLICY.includeUnbilled).toBe(true);
     expect(DEFAULT_ZERO_POLICY.hideBrokenTraps).toBe(true);
     expect(DEFAULT_ZERO_POLICY.hideDiscontinued).toBe(true);
@@ -248,18 +249,18 @@ describe("Pillar 1: Zero-Bill & Caveat Policy Defaults", () => {
     const planModel = makeRawModel({ providerID: "github-copilot", id: "gpt-4o" });
     const unbilledModel = makeRawModel({ providerID: "local-ollama", id: "qwen3-32b" });
 
-    // Included by default
+    // Free sandboxes and unbilled are included by default; plan-included is opt-in (false by default)
     expect(
       normalizeCatalogEntry(sandboxModel, DEFAULT_ZERO_POLICY, { providerMeta: sandboxMeta }).visible,
     ).toBe(true);
-    expect(
-      normalizeCatalogEntry(planModel, DEFAULT_ZERO_POLICY, { providerMeta: planMeta }).visible,
-    ).toBe(true);
+    const defaultPlan = normalizeCatalogEntry(planModel, DEFAULT_ZERO_POLICY, { providerMeta: planMeta });
+    expect(defaultPlan.visible).toBe(false);
+    expect(defaultPlan.visibilityReason).toBe("plan_excluded");
     expect(
       normalizeCatalogEntry(unbilledModel, DEFAULT_ZERO_POLICY, { providerMeta: unbilledMeta }).visible,
     ).toBe(true);
 
-    // Excluded when each switch is flipped
+    // Excluded or enabled when each switch is flipped
     const noSandboxes = normalizeCatalogEntry(
       sandboxModel,
       { ...DEFAULT_ZERO_POLICY, includeFreeSandboxes: false },
@@ -277,13 +278,13 @@ describe("Pillar 1: Zero-Bill & Caveat Policy Defaults", () => {
     expect(noCaveats.visibilityReason).toBe("privacy_caveat");
     expect(noCaveats.badges).toContain("privacy_logging");
 
-    const noPlan = normalizeCatalogEntry(
+    const optedInPlan = normalizeCatalogEntry(
       planModel,
-      { ...DEFAULT_ZERO_POLICY, includePlanIncluded: false },
+      { ...DEFAULT_ZERO_POLICY, includePlanIncluded: true },
       { providerMeta: planMeta },
     );
-    expect(noPlan.visible).toBe(false);
-    expect(noPlan.visibilityReason).toBe("plan_excluded");
+    expect(optedInPlan.visible).toBe(true);
+    expect(optedInPlan.visibilityReason).toBe("plan_included");
 
     const noUnbilled = normalizeCatalogEntry(
       unbilledModel,
@@ -292,6 +293,50 @@ describe("Pillar 1: Zero-Bill & Caveat Policy Defaults", () => {
     );
     expect(noUnbilled.visible).toBe(false);
     expect(noUnbilled.visibilityReason).toBe("unbilled_excluded");
+  });
+
+  test("github-copilot/gpt-4o resolves via bundled registry to plan_included, hidden by default and visible on opt-in", async () => {
+    const registry = await loadBundledRegistry();
+    const copilotModel = makeRawModel({
+      providerID: "github-copilot",
+      id: "gpt-4o",
+      cost: [{ input: 0, output: 0 }],
+    });
+
+    const hiddenByDefault = normalizeCatalogEntry(copilotModel, DEFAULT_ZERO_POLICY, {
+      providers: registry.providers,
+      families: registry.families,
+    });
+    expect(hiddenByDefault.tier).toBe("plan_included");
+    expect(hiddenByDefault.providerCategory).toBe("plan_included");
+    expect(hiddenByDefault.visible).toBe(false);
+    expect(hiddenByDefault.visibilityReason).toBe("plan_excluded");
+
+    const optedIn = normalizeCatalogEntry(
+      copilotModel,
+      { ...DEFAULT_ZERO_POLICY, includePlanIncluded: true },
+      {
+        providers: registry.providers,
+        families: registry.families,
+      },
+    );
+    expect(optedIn.tier).toBe("plan_included");
+    expect(optedIn.providerCategory).toBe("plan_included");
+    expect(optedIn.visible).toBe(true);
+    expect(optedIn.visibilityReason).toBe("plan_included");
+
+    const copilotAuto = normalizeCatalogEntry(
+      makeRawModel({ providerID: "github-copilot", id: "auto", cost: [{ input: 0, output: 0 }] }),
+      { ...DEFAULT_ZERO_POLICY, includePlanIncluded: true },
+      {
+        providers: registry.providers,
+        families: registry.families,
+      },
+    );
+    expect(copilotAuto.tier).toBe("paid");
+    expect(copilotAuto.providerCategory).toBe("billable_router");
+    expect(copilotAuto.visible).toBe(false);
+    expect(copilotAuto.visibilityReason).toBe("billable_router_hidden");
   });
 
   test("enforces ultra-cheap price ceilings (off, 0.10, 0.25, 0.50) and pinned/blocked overrides", () => {

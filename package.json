@@ -4,6 +4,14 @@
   "description": "$0-first open-model workspace plugin for OpenCode",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/agyis-labs/opencode-zero.git"
+  },
+  "homepage": "https://github.com/agyis-labs/opencode-zero#readme",
+  "bugs": {
+    "url": "https://github.com/agyis-labs/opencode-zero/issues"
+  },
   "exports": {
     ".": "./src/server/index.ts",
     "./tui": "./src/tui/index.tsx",
@@ -12,16 +20,17 @@
   },
   "files": [
     "src",
-    "dist",
+    "dist/gui-experimental.cjs",
     "registry",
-    "LICENSE",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "test": "bun test",
     "fitness": "bun run scripts/check-fitness.ts",
+    "live-smoke": "bun run scripts/live-smoke.ts",
     "verify": "bun run typecheck && bun run build && bun test && bun run fitness"
   },
   "peerDependencies": {

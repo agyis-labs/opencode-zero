@@ -392,6 +392,130 @@ describe("ZeroRpc End-to-End Handlers (All 8 Methods & Both Events)", () => {
     expect(providers.providers.length).toBeGreaterThan(0);
     expect(providers.providers.every((p) => p.zeroEligible)).toBe(true);
 
+    // Verify live configured/model counts and zero false positives on billable sub-routes
+    const liveStorage = createMemoryStorage();
+    const livePolicyStore = new PolicyStore(liveStorage);
+    await livePolicyStore.hydrate();
+    const liveRegistrySync = new RegistrySyncManager({ storage: liveStorage });
+    await liveRegistrySync.hydrate();
+    const liveRegistry = liveRegistrySync.getRegistry();
+    const liveEntries: CatalogEntry[] = [
+      normalizeCatalogEntry(
+        {
+          providerID: "openrouter",
+          id: "google/gemma-4-31b-it:free",
+          cost: [{ input: 0, output: 0 }],
+          supportsTools: true,
+        },
+        livePolicyStore.getPolicy(),
+        { providers: liveRegistry.providers, families: liveRegistry.families },
+      ),
+      normalizeCatalogEntry(
+        {
+          providerID: "openrouter",
+          id: "anthropic/claude-sonnet-4",
+          cost: [{ input: 3, output: 15 }],
+          supportsTools: true,
+        },
+        livePolicyStore.getPolicy(),
+        { providers: liveRegistry.providers, families: liveRegistry.families },
+      ),
+      normalizeCatalogEntry(
+        {
+          providerID: "openrouter",
+          id: "anthropic/claude-opus-4",
+          cost: [],
+          supportsTools: true,
+        },
+        livePolicyStore.getPolicy(),
+        { providers: liveRegistry.providers, families: liveRegistry.families },
+      ),
+      normalizeCatalogEntry(
+        {
+          providerID: "openrouter",
+          id: "auto",
+          cost: [{ input: 0, output: 0 }],
+          supportsTools: true,
+        },
+        livePolicyStore.getPolicy(),
+        { providers: liveRegistry.providers, families: liveRegistry.families },
+      ),
+      normalizeCatalogEntry(
+        {
+          providerID: "groq",
+          id: "llama-3.3-70b-versatile",
+          cost: [{ input: 0, output: 0 }],
+          supportsTools: true,
+        },
+        livePolicyStore.getPolicy(),
+        { providers: liveRegistry.providers, families: liveRegistry.families },
+      ),
+    ];
+    // Paid, unpriced, and billable-router OpenRouter models must stay hidden and unmisbadged under Strict $0
+    expect(liveEntries[0]?.visible).toBe(true);
+    expect(liveEntries[1]?.visible).toBe(false);
+    expect(liveEntries[1]?.tier).toBe("paid");
+    expect(liveEntries[1]?.providerCategory).not.toBe("free_router");
+    expect(liveEntries[1]?.badges).not.toContain("free_router");
+    expect(liveEntries[2]?.visible).toBe(false);
+    expect(liveEntries[2]?.tier).toBe("paid");
+    expect(liveEntries[2]?.badges).not.toContain("free_router");
+    expect(liveEntries[3]?.visible).toBe(false);
+    expect(liveEntries[3]?.providerCategory).toBe("billable_router");
+
+    const liveHandlers = createZeroRpcHandlers({
+      policyStore: livePolicyStore,
+      registrySync: liveRegistrySync,
+      failoverEngine: new FailoverEngine({
+        storage: liveStorage,
+        session: { switchModel: async () => undefined },
+        getPolicy: () => livePolicyStore.getPolicy(),
+        getCatalogEntries: () => liveEntries,
+        cooldownStore: new CooldownStore(liveStorage),
+      }),
+      getCatalogEntries: () => liveEntries,
+      getCatalogEntry: (key) => liveEntries.find((e) => e.key === key),
+      getCatalogSize: () => liveEntries.length,
+      getActiveProviderIDs: async () => new Set(["openrouter", "opencode", "github-copilot"]),
+      reloadModels: async () => undefined,
+      switchSessionModel: async () => undefined,
+      buildState: () => initialState,
+      getEmitter: () => undefined,
+    });
+    const allLiveProviders = await liveHandlers.listProviders({}, ctx);
+    expect(allLiveProviders.providers.length).toBe(35);
+    expect(
+      (await validateStandard(ZeroRpc.methods.listProviders.output, allLiveProviders)).issues,
+    ).toBeUndefined();
+    const byId = new Map(allLiveProviders.providers.map((p) => [p.id, p]));
+    // openrouter/auto must NOT pollute openrouter/free's counts (3 non-billable-router OpenRouter entries: 1 visible)
+    expect(byId.get("openrouter/free")).toMatchObject({
+      configured: true,
+      visibleModelCount: 1,
+      totalModelCount: 3,
+    });
+    expect(byId.get("openrouter/auto")).toMatchObject({
+      visibleModelCount: 0,
+      totalModelCount: 1,
+    });
+    expect(byId.get("github-copilot-free")).toMatchObject({ configured: true });
+    expect(byId.get("github-copilot/auto")).toMatchObject({
+      configured: false,
+      visibleModelCount: 0,
+      totalModelCount: 0,
+    });
+    expect(byId.get("opencode-console")).toMatchObject({ configured: true });
+    expect(byId.get("groq")).toMatchObject({
+      configured: true,
+      visibleModelCount: 1,
+      totalModelCount: 1,
+    });
+    expect(byId.get("cerebras")).toMatchObject({
+      configured: false,
+      visibleModelCount: 0,
+      totalModelCount: 0,
+    });
+
     // 6. failoverNext (succeeds once, then no_failover_candidate when all $0 cooled)
     const fo1 = await harness.handlers.failoverNext(
       { sessionID: "sess-rpc", fromProviderID: "groq", fromModelID: "qwen-3-32b", statusCode: 429 },

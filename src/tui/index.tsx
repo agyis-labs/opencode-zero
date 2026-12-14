@@ -97,7 +97,7 @@ async function openQuickModelPicker(
     search: filterPickerOptions,
     actions: [
       {
-        bind: "s",
+        bind: "ctrl+s",
         title: "Switch Current Session",
         selection: "required",
         onTrigger: (entry) => {
@@ -106,7 +106,7 @@ async function openQuickModelPicker(
         },
       },
       {
-        bind: "d",
+        bind: "ctrl+d",
         title: "Set Default for New Chats",
         selection: "required",
         onTrigger: (entry) => {
@@ -114,7 +114,7 @@ async function openQuickModelPicker(
         },
       },
       {
-        bind: "n",
+        bind: "ctrl+n",
         title: "Start New Chat with Model",
         selection: "required",
         onTrigger: (entry) => {
@@ -123,7 +123,7 @@ async function openQuickModelPicker(
         },
       },
       {
-        bind: "e",
+        bind: "ctrl+e",
         title: "Open Explorer Matrix",
         selection: "none",
         onTrigger: () => {
@@ -132,7 +132,7 @@ async function openQuickModelPicker(
         },
       },
       {
-        bind: "w",
+        bind: "ctrl+w",
         title: "Setup Wizard",
         selection: "none",
         onTrigger: () => {
@@ -176,6 +176,7 @@ export default Plugin.define({
     const controller = createZeroTuiController(ctx);
 
     ctx.keymap.layer(() => ({
+      mode: "global",
       commands: [
         {
           id: "zero.picker",
@@ -215,6 +216,19 @@ export default Plugin.define({
           },
           run: () => {
             controller.openSetupWizard();
+          },
+        },
+        {
+          id: "zero.connect",
+          title: "Connect $0 Provider",
+          description: "Launch OpenCode provider connection flow (/connect) to add free providers",
+          group: "Zero",
+          palette: true,
+          slash: {
+            name: "zero-connect",
+          },
+          run: () => {
+            controller.openProviderConnect();
           },
         },
         {
@@ -366,15 +380,15 @@ export default Plugin.define({
       name: ZERO_ROUTE_NAME,
       render: (input) => {
         if (input?.data?.view === "setup") {
-          return <SetupWizardView controller={controller} />;
+          return <SetupWizardView controller={controller} onBack={controller.navigateBack} />;
         }
-        return <ExplorerView controller={controller} />;
+        return <ExplorerView controller={controller} onBack={controller.navigateBack} />;
       },
     });
 
     const removeSetupRoute = ctx.ui.router.register({
       name: ZERO_SETUP_ROUTE_NAME,
-      render: () => <SetupWizardView controller={controller} />,
+      render: () => <SetupWizardView controller={controller} onBack={controller.navigateBack} />,
     });
 
     const stopModelEvents =

@@ -5,6 +5,9 @@ import { resolve } from "node:path";
 import * as pluginRpc from "@opencode/plugin/rpc";
 import { Window } from "happy-dom";
 import {
+  buildProviderSetupSnippet,
+  connectProviderInHost,
+  copyProviderSetupSnippet,
   openExternalDocsUrl,
   setDefaultModelForNewChats,
   startChatWithModel,
@@ -66,10 +69,10 @@ const SAMPLE_ENTRIES: readonly CatalogEntry[] = [
 ];
 
 const SAMPLE_PROVIDERS: readonly ProviderMeta[] = [
-  { id: "openrouter", name: "OpenRouter Free", category: "free_router", status: "active", zeroEligible: true, billableRisk: false, aliases: ["openrouter"], quotaSummary: "50 req/day free tier", caveats: ["rate_limited"], docsUrl: "https://openrouter.ai/docs", notes: "Use :free suffix models for $0 routing." },
-  { id: "google-ai-studio", name: "Google AI Studio", category: "free_sandbox", status: "caveated", zeroEligible: true, billableRisk: false, aliases: ["gemini"], quotaSummary: "15 RPM sandbox", caveats: ["privacy_logging", "regional_restriction"], docsUrl: "https://aistudio.google.com", notes: "Free developer sandbox with EU/UK regional limits." },
-  { id: "zenmux", name: "ZenMux", category: "broken_trap", status: "broken", zeroEligible: false, billableRisk: true, aliases: [], caveats: ["web_only"], docsUrl: "https://example.com/zenmux", notes: "Web-only trap; API requests fail." },
-  { id: "paid-router", name: "Paid Router", category: "billable_router", status: "billable", zeroEligible: false, billableRisk: true, aliases: [], caveats: ["billable_routing"], notes: "Billable API router excluded from Beginner $0." },
+  { id: "openrouter", name: "OpenRouter Free", category: "free_router", status: "active", zeroEligible: true, billableRisk: false, aliases: ["openrouter"], quotaSummary: "50 req/day free tier", caveats: ["rate_limited"], docsUrl: "https://openrouter.ai/docs", signupUrl: "https://openrouter.ai/keys", opencodeProviderId: "openrouter", authMethod: "builtin_connect", envVars: ["OPENROUTER_API_KEY"], noCardRequired: true, configured: true, visibleModelCount: 1, totalModelCount: 2, notes: "Use :free suffix models for $0 routing." },
+  { id: "google-ai-studio", name: "Google AI Studio", category: "free_sandbox", status: "caveated", zeroEligible: true, billableRisk: false, aliases: ["gemini"], quotaSummary: "15 RPM sandbox", caveats: ["privacy_logging", "regional_restriction"], docsUrl: "https://aistudio.google.com", signupUrl: "https://aistudio.google.com/apikey", opencodeProviderId: "google", authMethod: "builtin_connect", envVars: ["GEMINI_API_KEY"], noCardRequired: true, configured: false, visibleModelCount: 0, totalModelCount: 0, notes: "Free developer sandbox with EU/UK regional limits." },
+  { id: "zenmux", name: "ZenMux", category: "broken_trap", status: "broken", zeroEligible: false, billableRisk: true, aliases: [], caveats: ["web_only"], docsUrl: "https://example.com/zenmux", configured: false, visibleModelCount: 0, totalModelCount: 0, notes: "Web-only trap; API requests fail." },
+  { id: "paid-router", name: "Paid Router", category: "billable_router", status: "billable", zeroEligible: false, billableRisk: true, aliases: [], caveats: ["billable_routing"], configured: false, visibleModelCount: 0, totalModelCount: 0, notes: "Billable API router excluded from Beginner $0." },
 ];
 
 const SAMPLE_COOLDOWN: CooldownEntry = {
@@ -326,7 +329,7 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     const clearCooldownCalls: Array<Record<string, unknown>> = [], failoverCalls: Array<Record<string, unknown>> = [];
     const syncCalls: Array<Record<string, unknown>> = [], rpcCallOptions: Array<Record<string, unknown> | undefined> = [];
     const composerSetModelCalls: Array<Record<string, unknown>> = [], sessionSwitchCalls: Array<Record<string, unknown>> = [];
-    const sessionCreateCalls: Array<Record<string, unknown>> = [], openedUrls: string[] = [], settingsOpened: string[] = [];
+    const sessionCreateCalls: Array<Record<string, unknown>> = [], openedUrls: string[] = [], copiedTexts: string[] = [], commandRuns: string[] = [], settingsOpened: string[] = [];
     const layoutOpenCalls: Array<{ readonly key: string; readonly session: unknown; readonly options?: unknown }> = [];
     const toasts: Array<{ readonly title: string; readonly description?: string }> = [];
     const contributions = new Map<unknown, unknown>(), contributionLists = new Map<unknown, unknown[]>();
@@ -442,7 +445,16 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
       screen: { current: () => (currentSession() !== undefined ? screen : undefined) },
       sessions: { current: () => currentSession() },
       servers: { list: () => (options?.emptyServers ? [] : ["sidecar"]), get: (id: string) => (id === "sidecar" ? { id: "sidecar", connected: serverConnected(), client: activeClient() } : undefined) },
-      system: { openExternal: (url: string) => { openedUrls.push(url); } },
+      system: {
+        openExternal: (url: string) => { openedUrls.push(url); },
+        copy: async (text: string) => { copiedTexts.push(text); },
+      },
+      commands: {
+        run: (id: string) => {
+          commandRuns.push(id);
+          return id === "provider.connect";
+        },
+      },
       get client() { return activeClient(); },
       dialogs: { open: (renderFn: (handle: { readonly close: () => void }) => unknown) => (dialogRenderers.push(renderFn), { close: () => undefined }) },
       layout: {
@@ -456,7 +468,7 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     return {
       ctx, screen, session, contributions, contributionLists, listeners: initialClient.listeners, dialogRenderers,
       policyPatches, defaultModelCalls, clearCooldownCalls, failoverCalls, syncCalls, rpcCallOptions,
-      composerSetModelCalls, sessionSwitchCalls, sessionCreateCalls, layoutOpenCalls, openedUrls, settingsOpened, toasts,
+      composerSetModelCalls, sessionSwitchCalls, sessionCreateCalls, layoutOpenCalls, openedUrls, copiedTexts, commandRuns, settingsOpened, toasts,
       makeMockClient, setActiveClient, setCurrentSession, setPanelOpenState, setServerConnected, initialClient,
     };
   }
@@ -559,9 +571,55 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     const wizardTab = root.querySelector('[data-testid="zero-wizard-tab"]') as HTMLElement;
     expect(wizardTab).not.toBeNull();
     expect(wizardTab.textContent ?? "").toContain("OpenRouter Free");
+    expect(wizardTab.textContent ?? "").toContain("Connected (1/2)");
     expect(wizardTab.textContent ?? "").toContain("Google AI Studio");
+    expect(wizardTab.textContent ?? "").toContain("Not Connected");
+    expect(wizardTab.textContent ?? "").toContain("No Card");
+    expect(wizardTab.textContent ?? "").toContain("Env: OPENROUTER_API_KEY");
     expect(wizardTab.textContent ?? "").not.toContain("ZenMux");
     expect(wizardTab.textContent ?? "").not.toContain("Paid Router");
+
+    // Filter: Connected vs Not Connected
+    (root.querySelector('[data-testid="zero-wizard-filter-connected"]') as HTMLButtonElement).click();
+    expect(wizardTab.textContent ?? "").toContain("OpenRouter Free");
+    expect(wizardTab.textContent ?? "").not.toContain("Google AI Studio");
+
+    (root.querySelector('[data-testid="zero-wizard-filter-not_connected"]') as HTMLButtonElement).click();
+    expect(wizardTab.textContent ?? "").toContain("Google AI Studio");
+    expect(wizardTab.textContent ?? "").not.toContain("OpenRouter Free");
+
+    // Action buttons: Connect in OpenCode + Copy Setup
+    const googleCard = wizardTab.querySelector('[data-testid="zero-provider-card-google-ai-studio"]') as HTMLElement;
+    clickButtonByText(googleCard, "Connect in OpenCode");
+    expect(host.commandRuns).toEqual(["provider.connect"]);
+    clickButtonByText(googleCard, "Copy Setup");
+    await flushMicrotasks();
+    expect(host.copiedTexts[0]).toContain("opencode auth login");
+    expect(host.copiedTexts[0]).toContain("GEMINI_API_KEY");
+    expect(host.toasts.some((t) => t.title === "Setup Copied")).toBe(true);
+
+    // Pure helper fallback checks: connectProviderInHost -> settings("providers") and local snippet
+    const fallbackSettings: string[] = [];
+    expect(
+      connectProviderInHost({ run: () => false }, { settings: (tab) => { fallbackSettings.push(tab ?? ""); } }),
+    ).toEqual({ ok: true, via: "settings" });
+    expect(fallbackSettings).toEqual(["providers"]);
+    const ollamaSnippet = buildProviderSetupSnippet({
+      id: "ollama",
+      name: "Ollama",
+      category: "unbilled",
+      status: "active",
+      zeroEligible: true,
+      billableRisk: false,
+      aliases: [],
+      caveats: [],
+      notes: "Local runtime",
+      opencodeProviderId: "ollama",
+      authMethod: "local",
+    });
+    expect(ollamaSnippet).toContain("@opencode/ai/providers/openai-compatible");
+    expect(ollamaSnippet).toContain("http://127.0.0.1:11434/v1");
+    expect((await copyProviderSetupSnippet(undefined, SAMPLE_PROVIDERS[0]!)).ok).toBe(false);
 
     (root.querySelector('[data-testid="zero-wizard-filter-sandboxes"]') as HTMLButtonElement).click();
     expect(wizardTab.textContent ?? "").toContain("Google AI Studio");

@@ -5,6 +5,7 @@ import type {
   CapabilityTag,
   CaveatTag,
   FamilyMeta,
+  ProviderAuthMethod,
   ProviderCategory,
   ProviderMeta,
   ProviderStatus,
@@ -64,6 +65,8 @@ export interface RegistrySyncManagerConfig {
 
 const SEMVER_RE = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9._/-]*$/;
+const OPENCODE_PROVIDER_ID_RE = /^[a-z0-9][a-z0-9._-]*$/;
+const ENV_VAR_RE = /^[A-Z0-9_]+$/;
 const FAMILY_ID_RE = /^[a-z0-9][a-z0-9._-]*$/;
 const RELEASE_DATE_RE = /^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$/;
 
@@ -82,6 +85,12 @@ const PROVIDER_STATUSES = new Set<ProviderStatus>([
   "billable",
   "broken",
   "discontinued",
+]);
+const PROVIDER_AUTH_METHODS = new Set<ProviderAuthMethod>([
+  "builtin_connect",
+  "oauth",
+  "local",
+  "custom_config",
 ]);
 const CAVEAT_TAGS = new Set<CaveatTag>([
   "privacy_logging",
@@ -122,6 +131,11 @@ const PROVIDER_KEYS = new Set([
   "caveats",
   "docsUrl",
   "notes",
+  "opencodeProviderId",
+  "authMethod",
+  "envVars",
+  "noCardRequired",
+  "signupUrl",
 ]);
 const FAMILY_KEYS = new Set([
   "id",
@@ -180,7 +194,10 @@ export function validateProviderRecord(
   const errors: string[] = [];
   checkAllowedKeys(raw, PROVIDER_KEYS, path, errors);
 
-  const { id, name, category, status, zeroEligible, billableRisk, aliases, caveats, notes, quotaSummary, docsUrl } = raw;
+  const {
+    id, name, category, status, zeroEligible, billableRisk, aliases, caveats, notes,
+    quotaSummary, docsUrl, opencodeProviderId, authMethod, envVars, noCardRequired, signupUrl,
+  } = raw;
   if (typeof id !== "string" || id.length < 2 || !PROVIDER_ID_RE.test(id)) {
     errors.push(`${path}.id: invalid provider id`);
   }
@@ -214,6 +231,26 @@ export function validateProviderRecord(
   if (docsUrl !== undefined && (typeof docsUrl !== "string" || !isValidUri(docsUrl))) {
     errors.push(`${path}.docsUrl: expected valid URI`);
   }
+  if (opencodeProviderId !== undefined && (typeof opencodeProviderId !== "string" || !OPENCODE_PROVIDER_ID_RE.test(opencodeProviderId))) {
+    errors.push(`${path}.opencodeProviderId: invalid opencodeProviderId`);
+  }
+  if (authMethod !== undefined && (typeof authMethod !== "string" || !PROVIDER_AUTH_METHODS.has(authMethod as ProviderAuthMethod))) {
+    errors.push(`${path}.authMethod: invalid authMethod`);
+  }
+  if (
+    envVars !== undefined &&
+    (!Array.isArray(envVars) ||
+      !envVars.every((item): item is string => typeof item === "string" && ENV_VAR_RE.test(item)) ||
+      !hasUniqueStrings(envVars))
+  ) {
+    errors.push(`${path}.envVars: expected unique uppercase env var names`);
+  }
+  if (noCardRequired !== undefined && typeof noCardRequired !== "boolean") {
+    errors.push(`${path}.noCardRequired: expected boolean`);
+  }
+  if (signupUrl !== undefined && (typeof signupUrl !== "string" || !isValidUri(signupUrl))) {
+    errors.push(`${path}.signupUrl: expected valid URI`);
+  }
 
   if (errors.length > 0) return { ok: false, errors };
   return {
@@ -231,6 +268,11 @@ export function validateProviderRecord(
       caveats: [...(caveats as readonly CaveatTag[])],
       ...(typeof docsUrl === "string" ? { docsUrl } : {}),
       notes: notes as string,
+      ...(typeof opencodeProviderId === "string" ? { opencodeProviderId } : {}),
+      ...(typeof authMethod === "string" ? { authMethod: authMethod as ProviderAuthMethod } : {}),
+      ...(Array.isArray(envVars) ? { envVars: [...(envVars as readonly string[])] } : {}),
+      ...(typeof noCardRequired === "boolean" ? { noCardRequired } : {}),
+      ...(typeof signupUrl === "string" ? { signupUrl } : {}),
     },
   };
 }

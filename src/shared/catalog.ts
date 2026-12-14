@@ -302,6 +302,13 @@ export function parsePriceCeiling(ceiling: PriceCeiling): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
+function isMixedGatewayMeta(providerMeta?: ProviderMeta): boolean {
+  return (
+    providerMeta?.category === "free_router" ||
+    providerMeta?.id === "opencode-console"
+  );
+}
+
 export function classifyTier(model: RawModelInput, providerMeta?: ProviderMeta): ModelTier {
   if (
     providerMeta?.status === "broken" ||
@@ -314,14 +321,14 @@ export function classifyTier(model: RawModelInput, providerMeta?: ProviderMeta):
   }
 
   if (isFreePromotion(model)) return "promo_free";
-  if (providerMeta?.category === "free_router" || isFreeRouterKey(model.providerID, model.id)) {
+  if (isFreeRouterKey(model.providerID, model.id)) {
     return "free";
   }
 
   const billableRouter =
     providerMeta?.category === "billable_router" || isBillableRouterKey(model.providerID, model.id);
+  const cost = extractModelCost(model.cost);
   if (billableRouter || providerMeta?.billableRisk === true) {
-    const cost = extractModelCost(model.cost);
     if (!billableRouter && cost.hasCostData && cost.effective > 0 && cost.effective <= 0.5) {
       return "low_cost";
     }
@@ -329,13 +336,26 @@ export function classifyTier(model: RawModelInput, providerMeta?: ProviderMeta):
   }
 
   if (providerMeta?.category === "plan_included") return "plan_included";
-  if (providerMeta?.category === "unbilled") return "unbilled";
+
+  // Explicit positive token pricing overrides free_router / unbilled / sandbox defaults so paid
+  // models hosted on mixed routers (e.g. OpenRouter, Kilo, AIHubMix, OpenCode) never leak as $0.
+  if (cost.hasCostData && !cost.isZeroCost) {
+    return cost.effective <= 0.5 ? "low_cost" : "paid";
+  }
+
   if (model.id.toLowerCase().endsWith(":free")) return "free";
 
-  const cost = extractModelCost(model.cost);
+  // Mixed gateways (free routers & OpenCode Console) must fail closed when pricing metadata is absent.
+  if (isMixedGatewayMeta(providerMeta)) {
+    if (!cost.hasCostData) {
+      return "paid";
+    }
+    return providerMeta?.category === "unbilled" ? "unbilled" : "free";
+  }
+
+  if (providerMeta?.category === "unbilled") return "unbilled";
   if (cost.hasCostData) {
-    if (cost.isZeroCost) return "free";
-    return cost.effective <= 0.5 ? "low_cost" : "paid";
+    return "free";
   }
   return providerMeta?.zeroEligible === true ? "free" : "paid";
 }
@@ -481,13 +501,19 @@ export function normalizeCatalogEntry(
   const tier = classifyTier(model, providerMeta);
   const cost = extractModelCost(model.cost);
 
-  const inferredCategory: ProviderCategory | undefined =
+  const rawCategory: ProviderCategory | undefined =
     providerMeta?.category ??
     (isFreeRouterKey(model.providerID, model.id)
       ? "free_router"
       : isBillableRouterKey(model.providerID, model.id)
         ? "billable_router"
         : undefined);
+  const inferredCategory: ProviderCategory | undefined =
+    rawCategory === "free_router" &&
+    (tier === "paid" || tier === "low_cost") &&
+    !isFreeRouterKey(model.providerID, model.id)
+      ? undefined
+      : rawCategory;
 
   const effectiveCost =
     tier === "free" || tier === "promo_free" || tier === "plan_included" || tier === "unbilled"

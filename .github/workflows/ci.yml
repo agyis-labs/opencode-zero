@@ -11,7 +11,11 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,3 +37,59 @@ jobs:
 
       - name: Fitness
         run: bun run fitness
+
+      - name: Verify package tarball
+        run: |
+          bun -e '
+          import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+          import { tmpdir } from "node:os";
+          import { join } from "node:path";
+
+          const expected = [
+            "package/dist/gui-experimental.cjs",
+            "package/src/server/index.ts",
+            "package/src/tui/index.tsx",
+            "package/src/rpc/contract.ts",
+            "package/registry/providers.json",
+            "package/registry/families.json",
+            "package/registry/schema.json",
+            "package/README.md",
+            "package/LICENSE",
+          ];
+
+          const packDir = mkdtempSync(join(tmpdir(), "opencode-zero-pack-"));
+          try {
+            const pack = Bun.spawnSync(["bun", "pm", "pack", "--destination", packDir], {
+              stdout: "inherit",
+              stderr: "inherit",
+            });
+            if (pack.exitCode !== 0) {
+              process.exit(pack.exitCode);
+            }
+            const tgz = readdirSync(packDir).find((name) => name.endsWith(".tgz"));
+            if (!tgz) {
+              throw new Error("bun pm pack did not emit a .tgz archive");
+            }
+            const listing = Bun.spawnSync(["tar", "-tzf", join(packDir, tgz)], {
+              stdout: "pipe",
+              stderr: "inherit",
+            });
+            if (listing.exitCode !== 0) {
+              process.exit(listing.exitCode);
+            }
+            const entries = new Set(
+              listing.stdout
+                .toString("utf8")
+                .split(/\r?\n/)
+                .map((line) => line.trim())
+                .filter((line) => line.length > 0),
+            );
+            const missing = expected.filter((entry) => !entries.has(entry));
+            if (missing.length > 0) {
+              throw new Error(`Missing expected tarball entries: ${missing.join(", ")}`);
+            }
+            console.log(`Verified ${tgz} (${entries.size} entries, all ${expected.length} required files present).`);
+          } finally {
+            rmSync(packDir, { recursive: true, force: true });
+          }
+          '

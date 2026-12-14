@@ -14,6 +14,7 @@ import type {
   GroupByAxis,
   ModelTier,
   PriceCeiling,
+  ProviderAuthMethod,
   ProviderCategory,
   ProviderMeta,
   ProviderStatus,
@@ -59,6 +60,12 @@ const ProviderStatusSchema = Schema.Literals([
   "billable",
   "broken",
   "discontinued",
+]);
+const ProviderAuthMethodSchema = Schema.Literals([
+  "builtin_connect",
+  "oauth",
+  "local",
+  "custom_config",
 ]);
 const CaveatTagSchema = Schema.Literals([
   "privacy_logging",
@@ -244,6 +251,14 @@ const ProviderMetaSchema = Schema.Struct({
   caveats: Schema.Array(CaveatTagSchema),
   docsUrl: Schema.optional(Schema.String),
   notes: Schema.String,
+  opencodeProviderId: Schema.optional(Schema.String),
+  authMethod: Schema.optional(ProviderAuthMethodSchema),
+  envVars: Schema.optional(Schema.Array(Schema.String)),
+  noCardRequired: Schema.optional(Schema.Boolean),
+  signupUrl: Schema.optional(Schema.String),
+  configured: Schema.optional(Schema.Boolean),
+  visibleModelCount: Schema.optional(Schema.Number),
+  totalModelCount: Schema.optional(Schema.Number),
 });
 
 const FamilyMetaSchema = Schema.Struct({
@@ -451,6 +466,7 @@ export type _ZeroContractAlignment = [
   AssertAssignable<ModelTier, Schema.Schema.Type<typeof ModelTierSchema>>,
   AssertAssignable<ProviderCategory, Schema.Schema.Type<typeof ProviderCategorySchema>>,
   AssertAssignable<ProviderStatus, Schema.Schema.Type<typeof ProviderStatusSchema>>,
+  AssertAssignable<ProviderAuthMethod, Schema.Schema.Type<typeof ProviderAuthMethodSchema>>,
   AssertAssignable<CaveatTag, Schema.Schema.Type<typeof CaveatTagSchema>>,
   AssertAssignable<CapabilityTag, Schema.Schema.Type<typeof CapabilityTagSchema>>,
   AssertAssignable<RegistrySource, Schema.Schema.Type<typeof RegistrySourceSchema>>,

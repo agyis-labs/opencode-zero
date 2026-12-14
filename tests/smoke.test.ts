@@ -7,7 +7,12 @@ import { testRender } from "@opentui/solid";
 import * as pluginRpc from "@opencode/plugin/rpc";
 import { Window } from "happy-dom";
 import { ZeroRpc } from "../src/rpc/contract.ts";
-import { parseCliArgs, summarizeZeroState } from "../scripts/live-smoke.ts";
+import {
+  buildBasicAuthHeader,
+  discoverDaemonConnection,
+  parseCliArgs,
+  summarizeZeroState,
+} from "../scripts/live-smoke.ts";
 import serverPlugin from "../src/server/index.ts";
 import {
   classifyTier,
@@ -183,13 +188,13 @@ describe("package.json 4-part exports", () => {
 describe("curated registry schemas and seed data", () => {
   const schema = JSON.parse(readFileSync(resolve(ROOT, "registry/schema.json"), "utf8")) as JsonSchemaNode;
 
-  test("registry/providers.json validates against registry/schema.json with 21 unique providers", () => {
+  test("registry/providers.json validates against registry/schema.json with 35 unique providers", () => {
     const doc = JSON.parse(readFileSync(resolve(ROOT, "registry/providers.json"), "utf8")) as {
       readonly providers: readonly ProviderMeta[];
     };
     expect(validateAgainstSchema(doc, schema, schema, "providers.json")).toEqual([]);
-    expect(doc.providers.length).toBe(21);
-    expect(new Set(doc.providers.map((p) => p.id)).size).toBe(21);
+    expect(doc.providers.length).toBe(35);
+    expect(new Set(doc.providers.map((p) => p.id)).size).toBe(35);
   });
 
   test("registry/families.json validates against registry/schema.json with 53 unique families", () => {
@@ -731,43 +736,345 @@ describe("scripts/check-fitness.ts and dist/gui-experimental.cjs bundle external
     expect(disallowed).toEqual([]);
   });
 
-  test("scripts/live-smoke.ts parses CLI flags, summarizes ZeroState, and passes --help and hermetic --daemon smoke", async () => {
-    expect(parseCliArgs([])).toEqual({ standalone: true, daemon: false, serverUrl: "http://127.0.0.1:4096", help: false });
+  test("scripts/live-smoke.ts parses CLI flags, discovers daemon auth hermetically, and summarizes ZeroState envelopes", () => {
+    expect(parseCliArgs([])).toEqual({ standalone: true, daemon: false, help: false });
     expect(parseCliArgs(["--daemon", "--server", "http://127.0.0.1:4999/"])).toEqual({
       standalone: false,
       daemon: true,
-      serverUrl: "http://127.0.0.1:4999",
       help: false,
+      serverUrl: "http://127.0.0.1:4999",
+    });
+    expect(parseCliArgs(["--daemon", "--server=http://127.0.0.1:4096/", "--service-file", "/tmp/svc.json"])).toEqual({
+      standalone: false,
+      daemon: true,
+      help: false,
+      serverUrl: "http://127.0.0.1:4096",
+      serviceFile: "/tmp/svc.json",
+    });
+    expect(parseCliArgs(["--daemon", "--service-file=/tmp/alt.json"])).toEqual({
+      standalone: false,
+      daemon: true,
+      help: false,
+      serviceFile: "/tmp/alt.json",
     });
     expect(parseCliArgs(["--help"]).help).toBe(true);
+    expect(parseCliArgs(["-h"]).help).toBe(true);
     expect(() => parseCliArgs(["--server"])).toThrow("Missing URL after --server");
+    expect(() => parseCliArgs(["--server="])).toThrow("Missing URL after --server");
+    expect(() => parseCliArgs(["--service-file"])).toThrow("Missing path after --service-file");
+    expect(() => parseCliArgs(["--service-file="])).toThrow("Missing path after --service-file");
     expect(() => parseCliArgs(["--bogus"])).toThrow("Unknown argument: --bogus");
-    expect(summarizeZeroState({ data: { policy: DEFAULT_ZERO_POLICY, registryVersion: "1.0.0", registrySource: "embedded", totalModels: 10, visibleModels: 4, activeCooldowns: [] } })).toContain("includePlanIncluded=false");
 
-    const helpProc = Bun.spawnSync(["bun", "run", "scripts/live-smoke.ts", "--help"], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-    expect(helpProc.exitCode).toBe(0);
-    expect(helpProc.stdout.toString("utf8")).toContain("Usage: bun run live-smoke");
+    expect(buildBasicAuthHeader("unit-secret")).toBe(
+      `Basic ${Buffer.from("opencode:unit-secret", "utf8").toString("base64")}`,
+    );
+
+    const outputSummary = summarizeZeroState({
+      output: makeZeroState({ totalModels: 2616, visibleModels: 150 }),
+    });
+    expect(outputSummary).toContain("models=150/2616");
+    expect(outputSummary).toContain("includePlanIncluded=false");
+
+    const dataSummary = summarizeZeroState({
+      data: makeZeroState({ totalModels: 10, visibleModels: 4 }),
+    });
+    expect(dataSummary).toContain("models=4/10");
+    expect(dataSummary).toContain("includePlanIncluded=false");
+    expect(summarizeZeroState(makeZeroState({ totalModels: 6, visibleModels: 2 }))).toContain("models=2/6");
+    expect(summarizeZeroState("not-an-object")).toBe("unexpected non-object RPC response");
+
+    const tempRoot = mkdtempSync(join(tmpdir(), "opencode-zero-discover-"));
+    try {
+      const fakeHome = join(tempRoot, "home");
+      const xdgState = join(tempRoot, "xdg-state");
+      const xdgConfig = join(tempRoot, "xdg-config");
+      const baseEnv = {
+        HOME: fakeHome,
+        XDG_STATE_HOME: xdgState,
+        XDG_CONFIG_HOME: xdgConfig,
+      };
+
+      // Default fallback when no service files or env vars exist
+      expect(discoverDaemonConnection({}, baseEnv)).toEqual({
+        serverUrl: "http://127.0.0.1:4096",
+        urlSource: "default",
+      });
+
+      // XDG_STATE_HOME/opencode/service.json auto-discovers URL + password without --server
+      const stateServicePath = join(xdgState, "opencode", "service.json");
+      mkdirSync(join(xdgState, "opencode"), { recursive: true });
+      writeFileSync(
+        stateServicePath,
+        JSON.stringify({ url: "http://127.0.0.1:49374/", password: "state-password" }),
+        "utf8",
+      );
+      expect(discoverDaemonConnection({}, baseEnv)).toEqual({
+        serverUrl: "http://127.0.0.1:49374",
+        urlSource: "service-file",
+        password: "state-password",
+        passwordSource: "service-file",
+        serviceFilePath: stateServicePath,
+      });
+
+      // OPENCODE_SERVER_URL overrides state service.json URL; explicit --server overrides both (even :4096)
+      expect(
+        discoverDaemonConnection({}, { ...baseEnv, OPENCODE_SERVER_URL: "http://127.0.0.1:4555/" }),
+      ).toMatchObject({
+        serverUrl: "http://127.0.0.1:4555",
+        urlSource: "env",
+        password: "state-password",
+      });
+      expect(
+        discoverDaemonConnection(
+          { serverUrl: "http://127.0.0.1:4096" },
+          { ...baseEnv, OPENCODE_SERVER_URL: "http://127.0.0.1:4555" },
+        ),
+      ).toMatchObject({
+        serverUrl: "http://127.0.0.1:4096",
+        urlSource: "cli",
+      });
+
+      // Explicit --service-file overrides XDG_STATE_HOME service.json
+      const explicitServicePath = join(tempRoot, "explicit-service.json");
+      writeFileSync(
+        explicitServicePath,
+        JSON.stringify({ url: "http://127.0.0.1:48888", password: "explicit-password" }),
+        "utf8",
+      );
+      expect(discoverDaemonConnection({ serviceFile: explicitServicePath }, baseEnv)).toEqual({
+        serverUrl: "http://127.0.0.1:48888",
+        urlSource: "service-file",
+        password: "explicit-password",
+        passwordSource: "service-file",
+        serviceFilePath: explicitServicePath,
+      });
+
+      // Password precedence: OPENCODE_SERVER_PASSWORD > OPENCODE_PASSWORD > service.json > config fallback
+      expect(
+        discoverDaemonConnection(
+          {},
+          { ...baseEnv, OPENCODE_SERVER_PASSWORD: "srv-pw", OPENCODE_PASSWORD: "alt-pw" },
+        ),
+      ).toMatchObject({ password: "srv-pw", passwordSource: "env" });
+      expect(
+        discoverDaemonConnection(
+          {},
+          { ...baseEnv, OPENCODE_SERVER_PASSWORD: "   ", OPENCODE_PASSWORD: "alt-pw" },
+        ),
+      ).toMatchObject({ password: "alt-pw", passwordSource: "env" });
+
+      // XDG_CONFIG_HOME/opencode/service.json fallback when state password is empty/missing
+      const configServicePath = join(xdgConfig, "opencode", "service.json");
+      mkdirSync(join(xdgConfig, "opencode"), { recursive: true });
+      writeFileSync(configServicePath, JSON.stringify({ password: "config-password" }), "utf8");
+      writeFileSync(stateServicePath, JSON.stringify({ url: "http://127.0.0.1:49374", password: "   " }), "utf8");
+      expect(
+        discoverDaemonConnection({ serverUrl: "http://127.0.0.1:47777" }, baseEnv),
+      ).toMatchObject({
+        serverUrl: "http://127.0.0.1:47777",
+        urlSource: "cli",
+        password: "config-password",
+        passwordSource: "config-file",
+      });
+
+      // HOME fallbacks when XDG_STATE_HOME / XDG_CONFIG_HOME are unset
+      mkdirSync(join(fakeHome, ".local", "state", "opencode"), { recursive: true });
+      mkdirSync(join(fakeHome, ".config", "opencode"), { recursive: true });
+      writeFileSync(
+        join(fakeHome, ".local", "state", "opencode", "service.json"),
+        JSON.stringify({ url: "http://127.0.0.1:46666" }),
+        "utf8",
+      );
+      writeFileSync(
+        join(fakeHome, ".config", "opencode", "service.json"),
+        JSON.stringify({ password: "home-config-password" }),
+        "utf8",
+      );
+      expect(discoverDaemonConnection({}, { HOME: fakeHome })).toMatchObject({
+        serverUrl: "http://127.0.0.1:46666",
+        urlSource: "service-file",
+        password: "home-config-password",
+        passwordSource: "config-file",
+      });
+
+      // Missing and invalid explicit --service-file throw clear errors without leaking file contents
+      expect(() =>
+        discoverDaemonConnection({ serviceFile: join(tempRoot, "missing.json") }, baseEnv),
+      ).toThrow("Service file not found");
+      const badJsonPath = join(tempRoot, "bad.json");
+      writeFileSync(badJsonPath, '{"password":"canary-secret-must-not-leak"', "utf8");
+      let invalidJsonError = "";
+      try {
+        discoverDaemonConnection({ serviceFile: badJsonPath }, baseEnv);
+      } catch (error: unknown) {
+        invalidJsonError = error instanceof Error ? error.message : String(error);
+      }
+      expect(invalidJsonError).toContain("Invalid JSON in service file");
+      expect(invalidJsonError).not.toContain("canary-secret-must-not-leak");
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  test("scripts/live-smoke.ts --daemon authenticates against hermetic mock daemon and never leaks secrets", async () => {
+    const testSecret = "zero-hermetic-smoke-secret-canary";
+    const expectedAuth = buildBasicAuthHeader(testSecret);
+    const secretB64 = Buffer.from(`opencode:${testSecret}`, "utf8").toString("base64");
+    const wrongSecret = "wrong-smoke-secret-canary";
+    const wrongAuth = buildBasicAuthHeader(wrongSecret);
+    const wrongB64 = Buffer.from(`opencode:${wrongSecret}`, "utf8").toString("base64");
 
     const server = Bun.serve({
       port: 0,
-      fetch(req) {
+      async fetch(req) {
+        if (req.headers.get("authorization") !== expectedAuth) {
+          // Deliberately include secret in 401 body to verify client never echoes auth error payloads
+          return new Response(`Unauthorized (${testSecret})`, { status: 401 });
+        }
         const path = new URL(req.url).pathname;
-        if (path === "/api/plugin") return Response.json({ data: [{ id: "@agyis-labs/opencode-zero" }] });
-        if (path === "/api/rpc/opencode-zero/getState") {
-          return Response.json({ data: { policy: DEFAULT_ZERO_POLICY, registryVersion: "1.0.0", registrySource: "embedded", totalModels: 5, visibleModels: 3, activeCooldowns: [] } });
+        if (path === "/api/plugin" && req.method === "GET") {
+          return Response.json({
+            location: "hermetic-test",
+            data: [{ id: "@agyis-labs/opencode-zero", state: { status: "active" } }],
+          });
+        }
+        if (path === "/api/rpc/opencode-zero/getState" && req.method === "POST") {
+          const rawBody = await req.text();
+          if (rawBody !== '{"input":{}}') {
+            return Response.json({ error: { name: "rpc.invalid_input" } }, { status: 400 });
+          }
+          return Response.json({
+            output: makeZeroState({ totalModels: 5, visibleModels: 3 }),
+          });
         }
         return new Response("Not Found", { status: 404 });
       },
     });
+
+    const tempRoot = mkdtempSync(join(tmpdir(), "opencode-zero-smoke-proc-"));
+    const makeIsolatedEnv = (
+      subDir: string,
+      overrides: Readonly<Record<string, string>> = {},
+    ): Record<string, string> => {
+      const base = join(tempRoot, subDir);
+      const env: Record<string, string> = {
+        PATH: process.env["PATH"] ?? "",
+        HOME: join(base, "home"),
+        XDG_STATE_HOME: join(base, "xdg-state"),
+        XDG_CONFIG_HOME: join(base, "xdg-config"),
+        ...overrides,
+      };
+      if (process.env["TMPDIR"] !== undefined) {
+        env["TMPDIR"] = process.env["TMPDIR"];
+      }
+      return env;
+    };
+
+    const runSmokeSubprocess = async (
+      args: readonly string[],
+      env: Record<string, string>,
+    ): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }> => {
+      const proc = Bun.spawn(["bun", "run", "scripts/live-smoke.ts", ...args], {
+        cwd: ROOT,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [exitCode, stdout, stderr] = await Promise.all([
+        proc.exited,
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ]);
+      return { exitCode, stdout, stderr };
+    };
+
     try {
-      const proc = Bun.spawn(["bun", "run", "scripts/live-smoke.ts", "--daemon", `--server=http://127.0.0.1:${server.port}`], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-      expect(await proc.exited).toBe(0);
-      const stdout = await new Response(proc.stdout).text();
-      expect(stdout).toContain("[daemon] PASS");
-      expect(stdout).toContain("plugins=1");
-      expect(stdout).toContain("includePlanIncluded=false");
+      // Case 1: auto-discovery via temp XDG_STATE_HOME/opencode/service.json (no --server)
+      const autoEnv = makeIsolatedEnv("auto");
+      mkdirSync(join(autoEnv["XDG_STATE_HOME"] ?? "", "opencode"), { recursive: true });
+      writeFileSync(
+        join(autoEnv["XDG_STATE_HOME"] ?? "", "opencode", "service.json"),
+        JSON.stringify({
+          id: "hermetic",
+          version: "2.5.1",
+          url: `http://127.0.0.1:${server.port}`,
+          pid: 12345,
+          password: testSecret,
+        }),
+        "utf8",
+      );
+
+      // Case 2: fallback via temp XDG_CONFIG_HOME/opencode/service.json + explicit --server
+      const cfgEnv = makeIsolatedEnv("cfg");
+      mkdirSync(join(cfgEnv["XDG_CONFIG_HOME"] ?? "", "opencode"), { recursive: true });
+      writeFileSync(
+        join(cfgEnv["XDG_CONFIG_HOME"] ?? "", "opencode", "service.json"),
+        JSON.stringify({ password: testSecret }),
+        "utf8",
+      );
+
+      // Case 3: 401 failure with wrong OPENCODE_SERVER_PASSWORD
+      const failEnv = makeIsolatedEnv("fail", { OPENCODE_SERVER_PASSWORD: wrongSecret });
+
+      // Case 4: 401 failure with missing auth (empty temp dirs)
+      const missingAuthEnv = makeIsolatedEnv("missing-auth");
+
+      // Case 5: --help
+      const helpEnv = makeIsolatedEnv("help");
+
+      const [autoRes, cfgRes, failRes, missingAuthRes, helpRes] = await Promise.all([
+        runSmokeSubprocess(["--daemon"], autoEnv),
+        runSmokeSubprocess(["--daemon", `--server=http://127.0.0.1:${server.port}`], cfgEnv),
+        runSmokeSubprocess(["--daemon", `--server=http://127.0.0.1:${server.port}`], failEnv),
+        runSmokeSubprocess(["--daemon", `--server=http://127.0.0.1:${server.port}`], missingAuthEnv),
+        runSmokeSubprocess(["--help"], helpEnv),
+      ]);
+
+      expect(helpRes.exitCode).toBe(0);
+      expect(helpRes.stdout).toContain("Usage: bun run live-smoke");
+      expect(helpRes.stdout).toContain("--service-file");
+
+      expect(autoRes.exitCode).toBe(0);
+      expect(autoRes.stdout).toContain("[daemon] PASS");
+      expect(autoRes.stdout).toContain("plugins=1");
+      expect(autoRes.stdout).toContain("zero=active");
+      expect(autoRes.stdout).toContain("models=3/5");
+      expect(autoRes.stdout).toContain("includePlanIncluded=false");
+      for (const output of [autoRes.stdout, autoRes.stderr]) {
+        expect(output).not.toContain(testSecret);
+        expect(output).not.toContain(secretB64);
+        expect(output).not.toContain(expectedAuth);
+        expect(output).not.toContain("Authorization");
+      }
+
+      expect(cfgRes.exitCode).toBe(0);
+      expect(cfgRes.stdout).toContain("[daemon] PASS");
+      expect(cfgRes.stdout).toContain("zero=active");
+      for (const output of [cfgRes.stdout, cfgRes.stderr]) {
+        expect(output).not.toContain(testSecret);
+        expect(output).not.toContain(secretB64);
+        expect(output).not.toContain(expectedAuth);
+      }
+
+      for (const res of [failRes, missingAuthRes]) {
+        expect(res.exitCode).toBe(1);
+        expect(res.stderr).toContain("401");
+        expect(res.stderr).toContain("Basic auth");
+        expect(res.stderr).toContain("service.json");
+        expect(res.stderr).toContain("OPENCODE_SERVER_PASSWORD");
+        for (const output of [res.stdout, res.stderr]) {
+          expect(output).not.toContain(testSecret);
+          expect(output).not.toContain(secretB64);
+          expect(output).not.toContain(expectedAuth);
+          expect(output).not.toContain(wrongSecret);
+          expect(output).not.toContain(wrongB64);
+          expect(output).not.toContain(wrongAuth);
+          expect(output).not.toContain("Authorization");
+        }
+      }
     } finally {
       server.stop(true);
+      rmSync(tempRoot, { recursive: true, force: true });
     }
   });
 });

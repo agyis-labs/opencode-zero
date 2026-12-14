@@ -4,28 +4,59 @@ import type { ZeroTuiController } from "../controller.ts";
 
 export interface SetupWizardViewProps {
   readonly controller: ZeroTuiController;
+  readonly onBack?: (() => void) | undefined;
 }
 
 export function summarizeProviders(providers: readonly ProviderMeta[]): {
   readonly zeroEligible: readonly ProviderMeta[];
   readonly billableOrTraps: readonly ProviderMeta[];
+  readonly connected: readonly ProviderMeta[];
+  readonly unconfiguredZero: readonly ProviderMeta[];
 } {
   const zeroEligible: ProviderMeta[] = [];
   const billableOrTraps: ProviderMeta[] = [];
+  const connected: ProviderMeta[] = [];
+  const unconfiguredZero: ProviderMeta[] = [];
   for (const provider of providers) {
-    if (provider.zeroEligible && !provider.billableRisk) {
+    const isTrap =
+      provider.category === "broken_trap" ||
+      provider.category === "discontinued_trap" ||
+      provider.status === "broken" ||
+      provider.status === "discontinued";
+    if (provider.zeroEligible && !provider.billableRisk && !isTrap) {
       zeroEligible.push(provider);
+      if (provider.configured === true) {
+        connected.push(provider);
+      } else {
+        unconfiguredZero.push(provider);
+      }
     } else {
       billableOrTraps.push(provider);
     }
   }
-  return { zeroEligible, billableOrTraps };
+  return { zeroEligible, billableOrTraps, connected, unconfiguredZero };
+}
+
+function formatRecommendedLine(provider: ProviderMeta): string {
+  const parts = [`+ ${provider.name} (${provider.category})`];
+  if (provider.opencodeProviderId !== undefined) {
+    parts.push(`/connect:${provider.opencodeProviderId}`);
+  }
+  if (provider.envVars !== undefined && provider.envVars.length > 0) {
+    parts.push(provider.envVars[0] ?? "");
+  } else if (provider.quotaSummary !== undefined) {
+    parts.push(provider.quotaSummary);
+  }
+  return `  ${parts.filter((part) => part.length > 0).join(" · ")}`;
 }
 
 export function SetupWizardView(props: SetupWizardViewProps) {
+  props.controller.bindSetupKeymap(props.onBack ?? props.controller.navigateBack);
   const current = props.controller.state();
   const summary = summarizeProviders(props.controller.providers());
   const lastError = props.controller.lastError();
+  const recommended =
+    summary.unconfiguredZero.length > 0 ? summary.unconfiguredZero : summary.zeroEligible;
 
   return (
     <box flexDirection="column" padding={1}>
@@ -37,13 +68,17 @@ export function SetupWizardView(props: SetupWizardViewProps) {
       </text>
       <text>
         2. Provider Pool: {summary.zeroEligible.length} zero-eligible ·{" "}
-        {summary.billableOrTraps.length} billable/trap guarded
+        {summary.billableOrTraps.length} billable/trap guarded · Connected:{" "}
+        {summary.connected.length} · Not Connected: {summary.unconfiguredZero.length}
       </text>
-      {summary.zeroEligible.slice(0, 5).map((provider) => (
+      {summary.connected.slice(0, 3).map((provider) => (
         <text>
-          {"  "}+ {provider.name} ({provider.category})
-          {provider.quotaSummary !== undefined ? ` · ${provider.quotaSummary}` : ""}
+          {"  "}✓ {provider.name} ({provider.visibleModelCount ?? 0}/
+          {provider.totalModelCount ?? 0} models)
         </text>
+      ))}
+      {recommended.slice(0, 4).map((provider) => (
+        <text>{formatRecommendedLine(provider)}</text>
       ))}
       <text>
         3. Policy: Enabled={current.policy.enabled ? "ON" : "OFF"} · HideBillable=
@@ -57,9 +92,10 @@ export function SetupWizardView(props: SetupWizardViewProps) {
         {current.policy.autoFailoverOn429 ? "ON" : "OFF"}
       </text>
       <text>
-        4. Commands: /zero (Quick Picker) · /zero-explorer (Matrix) · /zero-setup (Wizard) · /zero-sync (Sync)
+        4. Commands: /zero · /zero-explorer · /zero-setup · /zero-connect · /zero-sync
       </text>
       {lastError !== undefined ? <text>Error: {lastError}</text> : null}
+      <text>c: Connect Provider (/connect) · Esc: Back</text>
     </box>
   );
 }

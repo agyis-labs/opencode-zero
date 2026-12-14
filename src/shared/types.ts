@@ -31,6 +31,8 @@ export type ProviderCategory =
 
 export type ProviderStatus = "active" | "caveated" | "billable" | "broken" | "discontinued";
 
+export type ProviderAuthMethod = "builtin_connect" | "oauth" | "local" | "custom_config";
+
 export type CaveatTag =
   | "privacy_logging"
   | "non_commercial"
@@ -213,6 +215,14 @@ export interface ProviderMeta {
   readonly caveats: readonly CaveatTag[];
   readonly docsUrl?: string | undefined;
   readonly notes: string;
+  readonly opencodeProviderId?: string | undefined;
+  readonly authMethod?: ProviderAuthMethod | undefined;
+  readonly envVars?: readonly string[] | undefined;
+  readonly noCardRequired?: boolean | undefined;
+  readonly signupUrl?: string | undefined;
+  readonly configured?: boolean | undefined;
+  readonly visibleModelCount?: number | undefined;
+  readonly totalModelCount?: number | undefined;
 }
 
 export interface FamilyMeta {

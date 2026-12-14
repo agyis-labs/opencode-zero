@@ -339,6 +339,126 @@ describe("Pillar 1: Zero-Bill & Caveat Policy Defaults", () => {
     expect(copilotAuto.visibilityReason).toBe("billable_router_hidden");
   });
 
+  test("fails closed on unpriced models on mixed gateways and never misbadges paid/low_cost models as free_router", async () => {
+    const registry = await loadBundledRegistry();
+    const opts = { providers: registry.providers, families: registry.families };
+
+    // Unpriced models (both cost: [] and cost: undefined) on mixed gateways MUST fail closed to "paid"
+    const unpricedMixed: ReadonlyArray<readonly [string, string]> = [
+      ["openrouter", "anthropic/claude-opus-4"],
+      ["kilo", "anthropic/claude-sonnet-4"],
+      ["vercel", "anthropic/claude-sonnet-4"],
+      ["aihubmix", "gpt-4o"],
+      ["opencode", "claude-opus-4"],
+    ];
+    for (const [providerID, id] of unpricedMixed) {
+      for (const cost of [[], undefined] as const) {
+        const raw: RawModelInput = {
+          providerID,
+          id,
+          supportsTools: true,
+          ...(cost !== undefined ? { cost } : {}),
+        };
+        const entry = normalizeCatalogEntry(raw, DEFAULT_ZERO_POLICY, opts);
+        expect(entry.tier).toBe("paid");
+        expect(entry.visible).toBe(false);
+        expect(entry.providerCategory).not.toBe("free_router");
+        expect(entry.badges).not.toContain("free_router");
+      }
+    }
+
+    // Priced paid & low_cost models on OpenRouter must not carry free_router category or badge
+    const paidOr = normalizeCatalogEntry(
+      makeRawModel({
+        providerID: "openrouter",
+        id: "anthropic/claude-sonnet-4",
+        cost: [{ input: 3, output: 15 }],
+      }),
+      DEFAULT_ZERO_POLICY,
+      opts,
+    );
+    expect(paidOr.tier).toBe("paid");
+    expect(paidOr.visible).toBe(false);
+    expect(paidOr.providerCategory).not.toBe("free_router");
+    expect(paidOr.badges).not.toContain("free_router");
+
+    const lowCostOr = normalizeCatalogEntry(
+      makeRawModel({
+        providerID: "openrouter",
+        id: "deepseek/deepseek-v3",
+        cost: [{ input: 0.14, output: 0.24 }],
+      }),
+      { ...DEFAULT_ZERO_POLICY, priceCeiling: "0.25" },
+      opts,
+    );
+    expect(lowCostOr.tier).toBe("low_cost");
+    expect(lowCostOr.visible).toBe(true);
+    expect(lowCostOr.providerCategory).not.toBe("free_router");
+    expect(lowCostOr.badges).not.toContain("free_router");
+
+    // Explicit free routers, :free suffixes, explicit $0 pricing, local runtimes, and dedicated sandboxes stay visible
+    for (const [providerID, id] of [
+      ["openrouter", "free"],
+      ["kilo-auto", "free"],
+      ["orcarouter", "free"],
+    ] as const) {
+      const routerEntry = normalizeCatalogEntry(
+        makeRawModel({ providerID, id, cost: [] }),
+        DEFAULT_ZERO_POLICY,
+        opts,
+      );
+      expect(routerEntry.tier).toBe("free");
+      expect(routerEntry.visible).toBe(true);
+      expect(routerEntry.providerCategory).toBe("free_router");
+      expect(routerEntry.badges).toContain("free_router");
+    }
+
+    const colonFree = normalizeCatalogEntry(
+      { providerID: "openrouter", id: "google/gemma-4-31b-it:free", supportsTools: true },
+      DEFAULT_ZERO_POLICY,
+      opts,
+    );
+    expect(colonFree.tier).toBe("free");
+    expect(colonFree.visible).toBe(true);
+
+    const explicitZeroMixed = normalizeCatalogEntry(
+      makeRawModel({ providerID: "aihubmix", id: "deepseek-r1", cost: [{ input: 0, output: 0 }] }),
+      DEFAULT_ZERO_POLICY,
+      opts,
+    );
+    expect(explicitZeroMixed.tier).toBe("free");
+    expect(explicitZeroMixed.visible).toBe(true);
+
+    const opencodeZero = normalizeCatalogEntry(
+      makeRawModel({ providerID: "opencode", id: "big-pickle", cost: [{ input: 0, output: 0 }] }),
+      DEFAULT_ZERO_POLICY,
+      opts,
+    );
+    expect(opencodeZero.tier).toBe("unbilled");
+    expect(opencodeZero.visible).toBe(true);
+
+    for (const [providerID, id] of [
+      ["ollama", "qwen3-32b"],
+      ["lmstudio", "gemma-4-31b-it"],
+    ] as const) {
+      const localEntry = normalizeCatalogEntry(
+        { providerID, id, supportsTools: true },
+        DEFAULT_ZERO_POLICY,
+        opts,
+      );
+      expect(localEntry.tier).toBe("unbilled");
+      expect(localEntry.visible).toBe(true);
+    }
+
+    const cerebrasUnpriced = normalizeCatalogEntry(
+      { providerID: "cerebras", id: "llama-3.3-70b", supportsTools: true },
+      DEFAULT_ZERO_POLICY,
+      opts,
+    );
+    expect(cerebrasUnpriced.tier).toBe("free");
+    expect(cerebrasUnpriced.visible).toBe(true);
+  });
+
   test("enforces ultra-cheap price ceilings (off, 0.10, 0.25, 0.50) and pinned/blocked overrides", () => {
     const m008 = makeRawModel({
       providerID: "deepinfra",

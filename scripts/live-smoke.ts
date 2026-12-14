@@ -1,12 +1,26 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-interface CliOptions {
+export interface CliOptions {
   readonly standalone: boolean;
   readonly daemon: boolean;
-  readonly serverUrl: string;
+  readonly serverUrl?: string;
+  readonly serviceFile?: string;
   readonly help: boolean;
+}
+
+export interface DaemonDiscoveryOptions {
+  readonly serverUrl?: string;
+  readonly serviceFile?: string;
+}
+
+export interface DaemonConnection {
+  readonly serverUrl: string;
+  readonly password?: string;
+  readonly urlSource: "cli" | "env" | "service-file" | "default";
+  readonly passwordSource?: "env" | "service-file" | "config-file";
+  readonly serviceFilePath?: string;
 }
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -16,22 +30,46 @@ const REQUEST_TIMEOUT_MS = 5_000;
 function printUsage(): void {
   console.log(
     [
-      "Usage: bun run live-smoke [--standalone] [--daemon] [--server <url>]",
+      "Usage: bun run live-smoke [--standalone] [--daemon] [--server <url>] [--service-file <path>]",
       "",
       "Options:",
-      "  --standalone    Run isolated OpenCode v2.5.1 CLI smoke check with temp OPENCODE_CONFIG (default)",
-      "  --daemon        Query a running OpenCode server (/api/plugin and /api/rpc/opencode-zero/getState)",
-      "  --server <url>  OpenCode server base URL for --daemon (default: OPENCODE_SERVER_URL or http://127.0.0.1:4096)",
-      "  --help, -h      Show this help message",
+      "  --standalone           Run isolated OpenCode v2.5.1 CLI smoke check with temp OPENCODE_CONFIG (default)",
+      "  --daemon               Query a running OpenCode server (/api/plugin and /api/rpc/opencode-zero/getState)",
+      "  --server <url>         OpenCode server base URL for --daemon (overrides OPENCODE_SERVER_URL and service.json)",
+      "  --service-file <path>  Path to OpenCode service.json (default: $XDG_STATE_HOME/opencode/service.json)",
+      "  --help, -h             Show this help message",
+      "",
+      "Daemon auth discovery:",
+      "  Password precedence: OPENCODE_SERVER_PASSWORD > OPENCODE_PASSWORD > service.json > $XDG_CONFIG_HOME/opencode/service.json",
     ].join("\n"),
   );
+}
+
+function normalizeServerUrl(url: string): string {
+  return url.trim().replace(/\/+$/, "");
+}
+
+function nonEmptyTrimmed(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function nonEmptyPassword(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  return value.trim().length > 0 ? value : undefined;
 }
 
 export function parseCliArgs(argv: readonly string[]): CliOptions {
   let standalone = false;
   let daemon = false;
   let help = false;
-  let serverUrl = process.env["OPENCODE_SERVER_URL"] ?? DEFAULT_SERVER_URL;
+  let serverUrl: string | undefined;
+  let serviceFile: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -43,13 +81,30 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       help = true;
     } else if (arg === "--server") {
       const next = argv[i + 1];
-      if (next === undefined || next.startsWith("-")) {
+      if (next === undefined || next.trim().length === 0 || next.startsWith("-")) {
         throw new Error("Missing URL after --server");
       }
-      serverUrl = next;
+      serverUrl = normalizeServerUrl(next);
       i += 1;
     } else if (arg?.startsWith("--server=")) {
-      serverUrl = arg.slice("--server=".length);
+      const value = arg.slice("--server=".length).trim();
+      if (value.length === 0) {
+        throw new Error("Missing URL after --server");
+      }
+      serverUrl = normalizeServerUrl(value);
+    } else if (arg === "--service-file") {
+      const next = argv[i + 1];
+      if (next === undefined || next.trim().length === 0 || next.startsWith("-")) {
+        throw new Error("Missing path after --service-file");
+      }
+      serviceFile = next.trim();
+      i += 1;
+    } else if (arg?.startsWith("--service-file=")) {
+      const value = arg.slice("--service-file=".length).trim();
+      if (value.length === 0) {
+        throw new Error("Missing path after --service-file");
+      }
+      serviceFile = value;
     } else if (arg !== undefined) {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -62,8 +117,9 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
   return {
     standalone,
     daemon,
-    serverUrl: serverUrl.replace(/\/+$/, ""),
     help,
+    ...(serverUrl !== undefined ? { serverUrl } : {}),
+    ...(serviceFile !== undefined ? { serviceFile } : {}),
   };
 }
 
@@ -71,8 +127,152 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function readServiceJson(filePath: string, required: boolean): Record<string, unknown> | undefined {
+  let raw: string;
+  try {
+    raw = readFileSync(filePath, "utf8");
+  } catch (error: unknown) {
+    if (!required) {
+      return undefined;
+    }
+    const code = isRecord(error) && typeof error["code"] === "string" ? error["code"] : undefined;
+    if (code === "ENOENT") {
+      throw new Error(`Service file not found: ${filePath}`);
+    }
+    throw new Error(
+      code !== undefined
+        ? `Unable to read service file (${code}): ${filePath}`
+        : `Unable to read service file: ${filePath}`,
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    if (!required) {
+      return undefined;
+    }
+    throw new Error(`Invalid JSON in service file: ${filePath}`);
+  }
+
+  if (!isRecord(parsed)) {
+    if (!required) {
+      return undefined;
+    }
+    throw new Error(`Service file must contain a JSON object: ${filePath}`);
+  }
+
+  return parsed;
+}
+
+export function discoverDaemonConnection(
+  options: DaemonDiscoveryOptions,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): DaemonConnection {
+  let stateServiceData: Record<string, unknown> | undefined;
+  let serviceFilePath: string | undefined;
+
+  if (options.serviceFile !== undefined) {
+    const explicitPath = options.serviceFile.trim();
+    if (explicitPath.length === 0) {
+      throw new Error("Service file path must not be empty");
+    }
+    stateServiceData = readServiceJson(explicitPath, true);
+    serviceFilePath = explicitPath;
+  } else {
+    const xdgStateHome = nonEmptyTrimmed(env["XDG_STATE_HOME"]);
+    const home = nonEmptyTrimmed(env["HOME"]);
+    const implicitStatePath =
+      xdgStateHome !== undefined
+        ? join(xdgStateHome, "opencode", "service.json")
+        : home !== undefined
+          ? join(home, ".local", "state", "opencode", "service.json")
+          : undefined;
+    if (implicitStatePath !== undefined) {
+      stateServiceData = readServiceJson(implicitStatePath, false);
+      if (stateServiceData !== undefined) {
+        serviceFilePath = implicitStatePath;
+      }
+    }
+  }
+
+  const cliServerUrl = nonEmptyTrimmed(options.serverUrl);
+  const envServerUrl = nonEmptyTrimmed(env["OPENCODE_SERVER_URL"]);
+  const stateServerUrl = nonEmptyTrimmed(stateServiceData?.["url"]);
+
+  let serverUrl: string;
+  let urlSource: DaemonConnection["urlSource"];
+  if (cliServerUrl !== undefined) {
+    serverUrl = normalizeServerUrl(cliServerUrl);
+    urlSource = "cli";
+  } else if (envServerUrl !== undefined) {
+    serverUrl = normalizeServerUrl(envServerUrl);
+    urlSource = "env";
+  } else if (stateServerUrl !== undefined) {
+    serverUrl = normalizeServerUrl(stateServerUrl);
+    urlSource = "service-file";
+  } else {
+    serverUrl = DEFAULT_SERVER_URL;
+    urlSource = "default";
+  }
+
+  const envServerPassword = nonEmptyPassword(env["OPENCODE_SERVER_PASSWORD"]);
+  const envPassword = nonEmptyPassword(env["OPENCODE_PASSWORD"]);
+  const statePassword = nonEmptyPassword(stateServiceData?.["password"]);
+
+  let password: string | undefined;
+  let passwordSource: DaemonConnection["passwordSource"];
+  if (envServerPassword !== undefined) {
+    password = envServerPassword;
+    passwordSource = "env";
+  } else if (envPassword !== undefined) {
+    password = envPassword;
+    passwordSource = "env";
+  } else if (statePassword !== undefined) {
+    password = statePassword;
+    passwordSource = "service-file";
+  } else {
+    const xdgConfigHome = nonEmptyTrimmed(env["XDG_CONFIG_HOME"]);
+    const home = nonEmptyTrimmed(env["HOME"]);
+    const configPath =
+      xdgConfigHome !== undefined
+        ? join(xdgConfigHome, "opencode", "service.json")
+        : home !== undefined
+          ? join(home, ".config", "opencode", "service.json")
+          : undefined;
+    if (configPath !== undefined) {
+      const configData = readServiceJson(configPath, false);
+      const configPassword = nonEmptyPassword(configData?.["password"]);
+      if (configPassword !== undefined) {
+        password = configPassword;
+        passwordSource = "config-file";
+      }
+    }
+  }
+
+  return {
+    serverUrl,
+    urlSource,
+    ...(password !== undefined ? { password } : {}),
+    ...(passwordSource !== undefined ? { passwordSource } : {}),
+    ...(serviceFilePath !== undefined ? { serviceFilePath } : {}),
+  };
+}
+
+export function buildBasicAuthHeader(password: string): string {
+  return `Basic ${Buffer.from(`opencode:${password}`, "utf8").toString("base64")}`;
+}
+
 export function summarizeZeroState(payload: unknown): string {
-  const root = isRecord(payload) && isRecord(payload["data"]) ? payload["data"] : payload;
+  let root: unknown = payload;
+  if (isRecord(payload)) {
+    if (isRecord(payload["output"])) {
+      root = payload["output"];
+    } else if (isRecord(payload["data"])) {
+      root = payload["data"];
+    }
+  }
   if (!isRecord(root)) {
     return "unexpected non-object RPC response";
   }
@@ -187,29 +387,70 @@ async function fetchJson(url: string, init?: RequestInit): Promise<{ readonly st
   return { status: response.status, body: parsed };
 }
 
-async function runDaemonSmoke(serverUrl: string): Promise<void> {
-  const pluginRes = await fetchJson(`${serverUrl}/api/plugin`);
+function extractPluginSummary(
+  payload: unknown,
+): { readonly count: number; readonly zeroStatus?: string } {
+  if (!isRecord(payload) || !Array.isArray(payload["data"])) {
+    return { count: 0 };
+  }
+  const items = payload["data"];
+  let zeroStatus: string | undefined;
+  for (const item of items) {
+    if (!isRecord(item) || item["id"] !== "@agyis-labs/opencode-zero") {
+      continue;
+    }
+    const state = item["state"];
+    const nestedStatus = isRecord(state) ? nonEmptyTrimmed(state["status"]) : undefined;
+    const directStatus = nonEmptyTrimmed(item["status"]);
+    const stringState = nonEmptyTrimmed(state);
+    zeroStatus = nestedStatus ?? directStatus ?? stringState ?? "present";
+    break;
+  }
+  return zeroStatus !== undefined ? { count: items.length, zeroStatus } : { count: items.length };
+}
+
+async function runDaemonSmoke(connection: DaemonConnection): Promise<void> {
+  const authHeaders: Record<string, string> =
+    connection.password !== undefined
+      ? { Authorization: buildBasicAuthHeader(connection.password) }
+      : {};
+
+  const pluginRes = await fetchJson(`${connection.serverUrl}/api/plugin`, {
+    headers: authHeaders,
+  });
+  if (pluginRes.status === 401) {
+    throw new Error(
+      "GET /api/plugin returned HTTP 401 Unauthorized (check Basic auth credentials in service.json or OPENCODE_SERVER_PASSWORD)",
+    );
+  }
   if (pluginRes.status < 200 || pluginRes.status >= 300) {
     throw new Error(`GET /api/plugin returned HTTP ${pluginRes.status}`);
   }
 
-  let stateRes = await fetchJson(`${serverUrl}/api/rpc/opencode-zero/getState`, {
+  const stateRes = await fetchJson(`${connection.serverUrl}/api/rpc/opencode-zero/getState`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: "{}",
+    headers: {
+      "content-type": "application/json",
+      ...authHeaders,
+    },
+    body: '{"input":{}}',
   });
-  if (stateRes.status === 405) {
-    stateRes = await fetchJson(`${serverUrl}/api/rpc/opencode-zero/getState`);
+  if (stateRes.status === 401) {
+    throw new Error(
+      "POST /api/rpc/opencode-zero/getState returned HTTP 401 Unauthorized (check Basic auth credentials in service.json or OPENCODE_SERVER_PASSWORD)",
+    );
   }
   if (stateRes.status < 200 || stateRes.status >= 300) {
-    throw new Error(`/api/rpc/opencode-zero/getState returned HTTP ${stateRes.status}`);
+    throw new Error(`POST /api/rpc/opencode-zero/getState returned HTTP ${stateRes.status}`);
   }
 
-  const pluginData = isRecord(pluginRes.body) && Array.isArray(pluginRes.body["data"])
-    ? pluginRes.body["data"].length
-    : 0;
+  const pluginSummary = extractPluginSummary(pluginRes.body);
+  const zeroSegment =
+    pluginSummary.zeroStatus !== undefined ? `, zero=${pluginSummary.zeroStatus}` : "";
   const stateSummary = summarizeZeroState(stateRes.body);
-  console.log(`[daemon] PASS (${serverUrl}, plugins=${pluginData}, ${stateSummary})`);
+  console.log(
+    `[daemon] PASS (${connection.serverUrl}, plugins=${pluginSummary.count}${zeroSegment}, ${stateSummary})`,
+  );
 }
 
 async function main(): Promise<void> {
@@ -222,7 +463,8 @@ async function main(): Promise<void> {
     runStandaloneSmoke();
   }
   if (options.daemon) {
-    await runDaemonSmoke(options.serverUrl);
+    const connection = discoverDaemonConnection(options, process.env);
+    await runDaemonSmoke(connection);
   }
 }
 

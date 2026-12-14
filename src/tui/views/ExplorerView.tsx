@@ -11,6 +11,7 @@ export interface ExplorerViewProps {
   readonly sessionID?: string | undefined;
   readonly maxGroups?: number | undefined;
   readonly maxEntriesPerGroup?: number | undefined;
+  readonly onBack?: (() => void) | undefined;
 }
 
 const DEFAULT_MAX_GROUPS = 6;
@@ -40,6 +41,9 @@ export function formatGroupHeader(group: CatalogGroup): string {
 }
 
 export function ExplorerView(props: ExplorerViewProps) {
+  if (props.onBack !== undefined) {
+    props.controller.bindBackKeymap(props.onBack);
+  }
   const current = props.controller.state();
   const explorer = props.controller.explorer();
   const maxGroups = props.maxGroups ?? DEFAULT_MAX_GROUPS;
@@ -109,6 +113,7 @@ export function ExplorerView(props: ExplorerViewProps) {
         ))
       )}
       {lastError !== undefined ? <text>Error: {lastError}</text> : null}
+      {props.onBack !== undefined ? <text>Esc: Back</text> : null}
     </box>
   );
 }

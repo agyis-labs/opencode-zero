@@ -42,6 +42,8 @@ export interface ZeroSidePanelProps {
     readonly fromModelID: string;
   }) => void;
   readonly onOpenDocs: (url: string) => void;
+  readonly onConnectProvider?: ((provider: ProviderMeta) => void) | undefined;
+  readonly onCopySetup?: ((provider: ProviderMeta) => void) | undefined;
 }
 
 const PANEL_TABS: ReadonlyArray<{ readonly id: SidePanelTabId; readonly label: string }> = [
@@ -150,6 +152,8 @@ export function ZeroSidePanel(props: ZeroSidePanelProps) {
           ui={props.ui}
           providers={props.providers}
           onOpenDocs={props.onOpenDocs}
+          onConnectProvider={props.onConnectProvider}
+          onCopySetup={props.onCopySetup}
         />
       </Show>
     </div>

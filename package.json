@@ -31,7 +31,9 @@
     "test": "bun test",
     "fitness": "bun run scripts/check-fitness.ts",
     "live-smoke": "bun run scripts/live-smoke.ts",
-    "verify": "bun run typecheck && bun run build && bun test && bun run fitness"
+    "verify": "bun run typecheck && bun run build && bun test && bun run fitness",
+    "prepack": "bun run build",
+    "prepublishOnly": "bun run verify"
   },
   "peerDependencies": {
     "@opencode/plugin": "^2.5.1"

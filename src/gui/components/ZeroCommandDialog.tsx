@@ -158,27 +158,74 @@ export function ZeroCommandDialog(props: ZeroCommandDialogProps) {
           </div>
         </Show>
 
-        <props.ui.Switch
-          label="Zero-Bill Policy Enabled"
-          description="Filter catalog to $0 open models and guard against billable traps."
-          checked={props.state.policy.enabled}
-          disabled={props.busy}
-          onChange={(checked) => props.onUpdatePolicy({ enabled: checked })}
-        />
-        <props.ui.Switch
-          label="Hide Billable Models"
-          description="Keep paid models and billable routers hidden unless under ceiling."
-          checked={props.state.policy.hideBillable}
-          disabled={props.busy}
-          onChange={(checked) => props.onUpdatePolicy({ hideBillable: checked })}
-        />
-        <props.ui.Switch
-          label="Auto-Failover on HTTP 429"
-          description="Switch to a healthy same-family $0 sibling when rate-limited."
-          checked={props.state.policy.autoFailoverOn429}
-          disabled={props.busy}
-          onChange={(checked) => props.onUpdatePolicy({ autoFailoverOn429: checked })}
-        />
+        <div style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
+          <div
+            style={{
+              display: "flex",
+              "justify-content": "space-between",
+              "align-items": "center",
+              gap: "12px",
+            }}
+          >
+            <div style={{ display: "flex", "flex-direction": "column", gap: "2px" }}>
+              <strong style={{ "font-size": "13px" }}>Zero-Bill Policy Enabled</strong>
+              <span style={{ "font-size": "12px", opacity: "0.75" }}>
+                Filter catalog to $0 open models and guard against billable traps.
+              </span>
+            </div>
+            <props.ui.Switch
+              label="Zero-Bill Policy Enabled"
+              hideLabel
+              checked={props.state.policy.enabled}
+              disabled={props.busy}
+              onChange={(checked) => props.onUpdatePolicy({ enabled: checked })}
+            />
+          </div>
+          <div
+            style={{
+              display: "flex",
+              "justify-content": "space-between",
+              "align-items": "center",
+              gap: "12px",
+            }}
+          >
+            <div style={{ display: "flex", "flex-direction": "column", gap: "2px" }}>
+              <strong style={{ "font-size": "13px" }}>Hide Billable Models</strong>
+              <span style={{ "font-size": "12px", opacity: "0.75" }}>
+                Keep paid models and billable routers hidden unless under ceiling.
+              </span>
+            </div>
+            <props.ui.Switch
+              label="Hide Billable Models"
+              hideLabel
+              checked={props.state.policy.hideBillable}
+              disabled={props.busy}
+              onChange={(checked) => props.onUpdatePolicy({ hideBillable: checked })}
+            />
+          </div>
+          <div
+            style={{
+              display: "flex",
+              "justify-content": "space-between",
+              "align-items": "center",
+              gap: "12px",
+            }}
+          >
+            <div style={{ display: "flex", "flex-direction": "column", gap: "2px" }}>
+              <strong style={{ "font-size": "13px" }}>Auto-Failover on HTTP 429</strong>
+              <span style={{ "font-size": "12px", opacity: "0.75" }}>
+                Switch to a healthy same-family $0 sibling when rate-limited.
+              </span>
+            </div>
+            <props.ui.Switch
+              label="Auto-Failover on HTTP 429"
+              hideLabel
+              checked={props.state.policy.autoFailoverOn429}
+              disabled={props.busy}
+              onChange={(checked) => props.onUpdatePolicy({ autoFailoverOn429: checked })}
+            />
+          </div>
+        </div>
 
         <div style={{ display: "flex", gap: "12px", "flex-wrap": "wrap", "font-size": "12px" }}>
           <div>

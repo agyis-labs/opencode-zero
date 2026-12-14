@@ -244,7 +244,7 @@ describe("Pillar 4: Community Registry Auto-Sync (ETag, 304, Timeout, Validation
       expect(resCached.registry.providers.length).toBe(1);
     }
 
-    // Without cache, falls back to bundled registry (21 providers, 53 families)
+    // Without cache, falls back to bundled registry (35 providers, 53 families)
     const emptyStorage = createMemoryStorage();
     const bundledManager = new RegistrySyncManager({
       storage: emptyStorage,
@@ -256,7 +256,7 @@ describe("Pillar 4: Community Registry Auto-Sync (ETag, 304, Timeout, Validation
     if (!resBundled.ok) {
       expect(resBundled.code).toBe("timeout");
       expect(resBundled.registry.source).toBe("embedded");
-      expect(resBundled.registry.providers.length).toBe(21);
+      expect(resBundled.registry.providers.length).toBe(35);
       expect(resBundled.registry.families.length).toBe(53);
     }
   });
@@ -302,7 +302,7 @@ describe("Pillar 4: Community Registry Auto-Sync (ETag, 304, Timeout, Validation
     if (!resMalformed.ok) {
       expect(resMalformed.code).toBe("invalid_schema");
       expect(resMalformed.registry.source).toBe("embedded");
-      expect(resMalformed.registry.providers.length).toBe(21);
+      expect(resMalformed.registry.providers.length).toBe(35);
       expect(resMalformed.registry.families.length).toBe(53);
     }
 
@@ -325,14 +325,40 @@ describe("Pillar 4: Community Registry Auto-Sync (ETag, 304, Timeout, Validation
         providers: [VALID_PROVIDER],
       }).ok,
     ).toBe(false);
-    expect(
-      validateProvidersDocument({
-        schemaVersion: "1.0.0",
-        registryType: "providers",
-        updatedAt: "2026-06-01T00:00:00Z",
-        providers: [{ ...VALID_PROVIDER, docsUrl: "http://example.com/docs" }],
-      }).ok,
-    ).toBe(true);
+      expect(
+        validateProvidersDocument({
+          schemaVersion: "1.0.0",
+          registryType: "providers",
+          updatedAt: "2026-06-01T00:00:00Z",
+          providers: [
+            {
+              ...VALID_PROVIDER,
+              docsUrl: "http://example.com/docs",
+              opencodeProviderId: "inferx",
+              authMethod: "builtin_connect",
+              envVars: ["INFERX_API_KEY"],
+              noCardRequired: true,
+              signupUrl: "https://inferx.net",
+            },
+          ],
+        }).ok,
+      ).toBe(true);
+      expect(
+        validateProvidersDocument({
+          schemaVersion: "1.0.0",
+          registryType: "providers",
+          updatedAt: "2026-06-01T00:00:00Z",
+          providers: [{ ...VALID_PROVIDER, authMethod: "invalid_auth" }],
+        }).ok,
+      ).toBe(false);
+      expect(
+        validateProvidersDocument({
+          schemaVersion: "1.0.0",
+          registryType: "providers",
+          updatedAt: "2026-06-01T00:00:00Z",
+          providers: [{ ...VALID_PROVIDER, envVars: ["not-uppercase"] }],
+        }).ok,
+      ).toBe(false);
   });
 
   test("offlineMode skips all network calls and returns fallback registry", async () => {
@@ -355,7 +381,7 @@ describe("Pillar 4: Community Registry Auto-Sync (ETag, 304, Timeout, Validation
       expect(result.updated).toBe(false);
       expect(result.skippedOffline).toBe(true);
       expect(result.registry.source).toBe("embedded");
-      expect(result.registry.providers.length).toBe(21);
+      expect(result.registry.providers.length).toBe(35);
     }
   });
 });

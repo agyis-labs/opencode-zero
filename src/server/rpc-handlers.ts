@@ -2,7 +2,7 @@ import type { Plugin, Rpc } from "@opencode/plugin";
 import { ZeroRpc, type ZeroRpcDefinition } from "../rpc/contract.ts";
 import { buildCatalogKey } from "../shared/catalog.ts";
 import { exploreCatalog } from "../shared/explorer.ts";
-import type { CatalogEntry, FailoverEvent, ZeroState } from "../shared/types.ts";
+import type { CatalogEntry, FailoverEvent, ProviderMeta, ZeroState } from "../shared/types.ts";
 import type { FailoverEngine } from "./failover.ts";
 import type { PolicyStore } from "./policy-store.ts";
 import type { RegistrySyncManager } from "./registry-sync.ts";
@@ -34,6 +34,7 @@ export interface ZeroRpcHandlerDeps {
   readonly getCatalogEntries: () => readonly CatalogEntry[];
   readonly getCatalogEntry: (key: string) => CatalogEntry | undefined;
   readonly getCatalogSize: () => number;
+  readonly getActiveProviderIDs?: () => Promise<ReadonlySet<string>>;
   readonly reloadModels: () => Promise<void>;
   readonly switchSessionModel: (input: SessionSwitchModelInput) => Promise<void>;
   readonly buildState: () => ZeroState;
@@ -169,15 +170,68 @@ export function createZeroRpcHandlers(deps: ZeroRpcHandlerDeps): ZeroRpcHandlers
 
     async listProviders(input) {
       const registry = deps.registrySync.getRegistry();
-      const filtered = registry.providers.filter(
-        (provider) =>
-          (input.category === undefined || provider.category === input.category) &&
-          (input.zeroEligibleOnly !== true || provider.zeroEligible),
-      );
+      const catalogEntries = deps.getCatalogEntries();
+      const activeProviderIDs = new Set<string>();
+      for (const entry of catalogEntries) {
+        activeProviderIDs.add(entry.providerID.toLowerCase());
+      }
+      if (deps.getActiveProviderIDs !== undefined) {
+        for (const providerID of await deps.getActiveProviderIDs()) {
+          activeProviderIDs.add(providerID.toLowerCase());
+        }
+      }
+
+      const filtered = registry.providers
+        .filter(
+          (provider) =>
+            (input.category === undefined || provider.category === input.category) &&
+            (input.zeroEligibleOnly !== true || provider.zeroEligible),
+        )
+        .map((provider): ProviderMeta => {
+          const isBillableSubRoute =
+            provider.category === "billable_router" && provider.id.includes("/");
+          const matchKeys = new Set<string>([
+            provider.id.toLowerCase(),
+            ...provider.aliases.map((alias) => alias.toLowerCase()),
+          ]);
+          if (provider.opencodeProviderId !== undefined && !isBillableSubRoute) {
+            matchKeys.add(provider.opencodeProviderId.toLowerCase());
+          }
+
+          let totalModelCount = 0;
+          let visibleModelCount = 0;
+          for (const entry of catalogEntries) {
+            const matchesEntry = isBillableSubRoute
+              ? matchKeys.has(entry.key.toLowerCase()) ||
+                matchKeys.has(entry.modelID.toLowerCase())
+              : entry.providerCategory !== "billable_router" &&
+                (matchKeys.has(entry.providerID.toLowerCase()) ||
+                  matchKeys.has(entry.key.toLowerCase()));
+            if (matchesEntry) {
+              totalModelCount += 1;
+              if (entry.visible) {
+                visibleModelCount += 1;
+              }
+            }
+          }
+
+          const matchesActiveProvider =
+            !isBillableSubRoute &&
+            Array.from(matchKeys).some((key) => activeProviderIDs.has(key));
+          const configured = totalModelCount > 0 || matchesActiveProvider;
+
+          return {
+            ...provider,
+            configured,
+            visibleModelCount,
+            totalModelCount,
+          };
+        });
+
       return {
         schemaVersion: registry.schemaVersion,
         updatedAt: registry.updatedAt,
-        providers: [...filtered],
+        providers: filtered,
       };
     },
 

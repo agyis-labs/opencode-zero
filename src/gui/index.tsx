@@ -27,6 +27,8 @@ import { ZeroCommandDialog } from "./components/ZeroCommandDialog.tsx";
 import { ZeroSettingsPage, ZERO_SETTINGS_ENTRIES } from "./components/ZeroSettingsPage.tsx";
 import { ZeroSidePanel } from "./components/ZeroSidePanel.tsx";
 import {
+  connectProviderInHost,
+  copyProviderSetupSnippet,
   openExternalDocsUrl,
   setDefaultModelForNewChats,
   startChatWithModel,
@@ -462,6 +464,34 @@ export default Plugin.define({
       openExternalDocsUrl(ctx.system, url);
     };
 
+    const handleConnectProvider = (provider: ProviderMeta): void => {
+      const outcome = connectProviderInHost(ctx.commands, ctx.layout);
+      if (!outcome.ok) {
+        ctx.toast.show({
+          title: "Connect Provider",
+          description: `Run /connect or opencode auth login for ${provider.name}.`,
+          variant: "default",
+        });
+      }
+    };
+
+    const handleCopySetup = async (provider: ProviderMeta): Promise<void> => {
+      try {
+        const res = await copyProviderSetupSnippet(ctx.system, provider);
+        if (!ctx.signal.aborted) {
+          ctx.toast.show({
+            title: res.ok ? "Setup Copied" : "Setup Snippet",
+            description: res.ok ? `${provider.name} setup copied to clipboard.` : res.snippet,
+            variant: "default",
+          });
+        }
+      } catch (error) {
+        if (!ctx.signal.aborted) {
+          reportError("Copy setup failed", error);
+        }
+      }
+    };
+
     const openZeroDialog = (): void => {
       void refreshAll();
       ctx.dialogs.open((dialog) => (
@@ -535,6 +565,8 @@ export default Plugin.define({
           onClearAllCooldowns={() => void handleClearCooldown(undefined)}
           onFailoverNext={(target) => void handleFailoverNext(target, panelProps?.session?.id)}
           onOpenDocs={handleOpenDocs}
+          onConnectProvider={handleConnectProvider}
+          onCopySetup={(provider) => void handleCopySetup(provider)}
         />
       ),
     });

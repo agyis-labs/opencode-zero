@@ -246,6 +246,10 @@ export interface ZeroTuiController {
   readonly startNewChatWithModel: (entry: CatalogEntry) => Promise<string | undefined>;
   readonly openExplorerMatrix: () => void;
   readonly openSetupWizard: () => void;
+  readonly openProviderConnect: () => void;
+  readonly navigateBack: () => void;
+  readonly bindBackKeymap: (onBack?: () => void) => void;
+  readonly bindSetupKeymap: (onBack?: () => void) => void;
 }
 
 export function createZeroTuiController(ctx: TuiContext): ZeroTuiController {
@@ -581,16 +585,125 @@ export function createZeroTuiController(ctx: TuiContext): ZeroTuiController {
     }
   };
 
+  type TuiRoute = ReturnType<TuiContext["ui"]["router"]["current"]>;
+  type TuiDestination = Parameters<TuiContext["ui"]["router"]["navigate"]>[0];
+
+  let previousRoute: TuiDestination | undefined;
+
+  const isZeroPluginRoute = (route: TuiRoute | undefined): boolean =>
+    route !== undefined &&
+    route.type === "plugin" &&
+    (route.name === ZERO_ROUTE_NAME || route.name === ZERO_SETUP_ROUTE_NAME);
+
+  const snapshotDestination = (route: TuiRoute): TuiDestination => {
+    if (route.type === "home") {
+      return { type: "home" };
+    }
+    if (route.type === "session") {
+      return { type: "session", sessionID: route.sessionID };
+    }
+    return {
+      type: "plugin",
+      id: route.id,
+      name: route.name,
+      ...(route.data !== undefined ? { data: { ...route.data } } : {}),
+    };
+  };
+
+  const rememberPreviousRoute = (): void => {
+    const current = ctx.ui.router?.current?.();
+    if (current !== undefined && !isZeroPluginRoute(current)) {
+      previousRoute = snapshotDestination(current);
+    }
+  };
+
+  const navigateBack = (): void => {
+    const target: TuiDestination = previousRoute ?? { type: "home" };
+    previousRoute = undefined;
+    ctx.ui.router?.navigate?.(target);
+  };
+
+  const openProviderConnect = (): void => {
+    if (typeof ctx.keymap?.dispatch === "function") {
+      const hasCommandsApi = typeof ctx.keymap.commands === "function";
+      const known =
+        !hasCommandsApi ||
+        ctx.keymap.commands().some((cmd) => cmd.id === "provider.connect");
+      if (known) {
+        try {
+          const result: unknown = ctx.keymap.dispatch("provider.connect");
+          if (result !== false) {
+            return;
+          }
+        } catch (error) {
+          setLastError(errorMessage(error));
+        }
+      }
+    }
+    ctx.ui.toast.show({
+      title: "Connect $0 Provider",
+      message: "Run /connect or opencode auth login",
+      variant: "info",
+    });
+  };
+
+  const bindBackKeymap = (onBack: () => void = navigateBack): void => {
+    if (typeof ctx.keymap?.layer !== "function") {
+      return;
+    }
+    ctx.keymap.layer(() => ({
+      mode: "base",
+      priority: 10,
+      commands: [
+        {
+          title: "Back",
+          bind: "escape",
+          run: () => {
+            onBack();
+          },
+        },
+      ],
+    }));
+  };
+
+  const bindSetupKeymap = (onBack: () => void = navigateBack): void => {
+    if (typeof ctx.keymap?.layer !== "function") {
+      return;
+    }
+    ctx.keymap.layer(() => ({
+      mode: "base",
+      priority: 10,
+      commands: [
+        {
+          title: "Back",
+          bind: "escape",
+          run: () => {
+            onBack();
+          },
+        },
+        {
+          title: "Connect Provider",
+          bind: "c",
+          run: () => {
+            openProviderConnect();
+          },
+        },
+      ],
+    }));
+  };
+
   const openExplorerMatrix = (): void => {
     void refreshAll();
     const opened = ctx.ui.panel.open(ZERO_PANEL_NAME);
     if (!opened) {
+      rememberPreviousRoute();
       ctx.ui.router.navigate({ type: "plugin", name: ZERO_ROUTE_NAME });
     }
   };
 
   const openSetupWizard = (): void => {
     void refreshAll();
+    rememberPreviousRoute();
     ctx.ui.router.navigate({ type: "plugin", name: ZERO_SETUP_ROUTE_NAME });
   };
 
@@ -627,5 +740,9 @@ export function createZeroTuiController(ctx: TuiContext): ZeroTuiController {
     startNewChatWithModel,
     openExplorerMatrix,
     openSetupWizard,
+    openProviderConnect,
+    navigateBack,
+    bindBackKeymap,
+    bindSetupKeymap,
   };
 }

@@ -168,9 +168,16 @@ function makeState(overrides: Partial<ZeroState> = {}): ZeroState {
 
 interface MockCommand {
   readonly id?: string;
+  readonly title?: string;
   readonly bind?: false | string;
   readonly slash?: { readonly name: string; readonly arguments?: true };
   readonly run: (input?: string) => void | false | Promise<void>;
+}
+
+interface MockKeymapLayer {
+  readonly mode?: string;
+  readonly priority?: number;
+  readonly commands?: readonly MockCommand[];
 }
 
 interface MockSelectOption<Value> {
@@ -202,6 +209,7 @@ function createTuiHarness(options?: {
   readonly panelOpenResult?: boolean;
   readonly activeSessionID?: string;
   readonly disableDialogSelect?: boolean;
+  readonly disableKeymapDispatch?: boolean;
   readonly failRpc?: boolean;
   readonly failSwitch?: boolean;
   readonly failCreate?: boolean;
@@ -227,7 +235,9 @@ function createTuiHarness(options?: {
   let listCatalogCalls = 0;
   let syncCalls = 0;
   let commands: readonly MockCommand[] = [];
-  let currentRoute: Record<string, unknown> =
+  const keymapLayers: MockKeymapLayer[] = [];
+  const dispatchedCommands: string[] = [];
+  const currentRoute: Record<string, unknown> =
     options?.activeSessionID !== undefined ? { type: "session", sessionID: options.activeSessionID } : { type: "home" };
 
   const rpcClient = {
@@ -304,9 +314,20 @@ function createTuiHarness(options?: {
       },
     },
     keymap: {
-      layer: (factory: () => { readonly commands?: readonly MockCommand[] }) => {
-        commands = factory().commands ?? [];
+      layer: (factory: () => MockKeymapLayer) => {
+        const layer = factory();
+        keymapLayers.push(layer);
+        if (layer.commands !== undefined) {
+          commands = [...commands, ...layer.commands];
+        }
       },
+      ...(options?.disableKeymapDispatch
+        ? {}
+        : {
+            dispatch: (id: string) => {
+              dispatchedCommands.push(id);
+            },
+          }),
     },
     ui: {
       dialog: {
@@ -328,8 +349,12 @@ function createTuiHarness(options?: {
           return () => { routes.delete(page.name); };
         },
         navigate: (dest: Record<string, unknown>) => {
-          navigations.push(dest);
-          currentRoute = dest;
+          navigations.push({ ...dest });
+          // Mutate currentRoute in-place (mirrors OpenCode v2.5.1 Solid Store proxy behavior)
+          for (const key of Object.keys(currentRoute)) {
+            delete currentRoute[key];
+          }
+          Object.assign(currentRoute, dest);
         },
         current: () => currentRoute,
       },
@@ -350,6 +375,8 @@ function createTuiHarness(options?: {
     ctx, slots, routes, rpcListeners, dataListeners, toasts, navigations,
     switchedModels, createdSessions, policyPatches, clearedCooldownInputs,
     shownDialogs, findCommand,
+    dispatchedCommands,
+    getKeymapLayers: () => keymapLayers,
     getSelectRequests: () => selectRequests,
     pushSelectResult: (value: unknown) => { selectReturnQueue.push(value); },
     getDialogClearedCount: () => dialogClearedCount,
@@ -471,6 +498,8 @@ describe("TUI Quick Model Picker (/zero) and Model Switching", () => {
     const cleanup = await tuiPlugin.setup(harness.ctx);
     await flushMicrotasks();
 
+    expect(harness.getKeymapLayers()[0]?.mode).toBe("global");
+
     const pickerCmd = harness.findCommand("zero.picker");
     expect(pickerCmd.slash?.name).toBe("zero");
     expect(pickerCmd.slash?.arguments).toBe(true);
@@ -492,17 +521,18 @@ describe("TUI Quick Model Picker (/zero) and Model Switching", () => {
     ]);
 
     const actionMap = new Map(req?.actions?.map((a) => [a.bind, a]));
-    expect(actionMap.get("s")?.title).toBe("Switch Current Session");
-    expect(actionMap.get("d")?.title).toBe("Set Default for New Chats");
-    expect(actionMap.get("n")?.title).toBe("Start New Chat with Model");
-    expect(actionMap.get("e")?.title).toBe("Open Explorer Matrix");
-    expect(actionMap.get("w")?.title).toBe("Setup Wizard");
+    expect([...actionMap.keys()].every((bind) => bind.length > 1)).toBe(true);
+    expect(actionMap.get("ctrl+s")?.title).toBe("Switch Current Session");
+    expect(actionMap.get("ctrl+d")?.title).toBe("Set Default for New Chats");
+    expect(actionMap.get("ctrl+n")?.title).toBe("Start New Chat with Model");
+    expect(actionMap.get("ctrl+e")?.title).toBe("Open Explorer Matrix");
+    expect(actionMap.get("ctrl+w")?.title).toBe("Setup Wizard");
 
-    actionMap.get("s")?.onTrigger(SAMPLE_ENTRIES[1]);
-    actionMap.get("d")?.onTrigger(SAMPLE_ENTRIES[1]);
-    actionMap.get("n")?.onTrigger(SAMPLE_ENTRIES[0]);
-    actionMap.get("e")?.onTrigger();
-    actionMap.get("w")?.onTrigger();
+    actionMap.get("ctrl+s")?.onTrigger(SAMPLE_ENTRIES[1]);
+    actionMap.get("ctrl+d")?.onTrigger(SAMPLE_ENTRIES[1]);
+    actionMap.get("ctrl+n")?.onTrigger(SAMPLE_ENTRIES[0]);
+    actionMap.get("ctrl+e")?.onTrigger();
+    actionMap.get("ctrl+w")?.onTrigger();
     await flushMicrotasks();
 
     expect(harness.switchedModels.length).toBe(2);
@@ -590,10 +620,175 @@ describe("TUI Explorer Matrix, Setup Wizard, Policy Controls & Reactive Sync", (
     expect(setupFrame).toContain("OpenCode Zero — Setup Wizard ($0-First Workspace)");
     expect(setupFrame).toContain("2. Provider Pool: 1 zero-eligible · 1 billable/trap guarded");
     expect(setupFrame).toContain("+ OpenRouter (free_router) · 50 req/day free");
+    expect(setupFrame).toContain("Esc: Back");
     const setupViaDataFrame = await renderToText(() => explorerRoute!({ data: { view: "setup" } }), 110, 22);
     expect(setupViaDataFrame).toContain("OpenCode Zero — Setup Wizard");
+    expect(setupViaDataFrame).toContain("Esc: Back");
 
     if (typeof cleanup === "function") await cleanup();
+  });
+
+  test("binds Escape back-navigation on ExplorerView and SetupWizardView routes and restores prior route or home", async () => {
+    const sessionHarness = createTuiHarness({ activeSessionID: "sess-42", panelOpenResult: false });
+    const cleanupSession = await tuiPlugin.setup(sessionHarness.ctx);
+    await flushMicrotasks();
+
+    // Panel slot ExplorerView should NOT bind Escape or show route back hint
+    const layersBeforePanel = sessionHarness.getKeymapLayers().length;
+    const panelFrame = await renderToText(
+      () => sessionHarness.slots.get("session.panel")!({ name: ZERO_PANEL_NAME, sessionID: "sess-42" }),
+      110,
+      26,
+    );
+    expect(panelFrame).not.toContain("Esc: Back");
+    expect(sessionHarness.getKeymapLayers().length).toBe(layersBeforePanel);
+
+    // Navigating session -> Explorer -> Setup preserves the non-Zero session route
+    sessionHarness.findCommand("zero.open").run();
+    sessionHarness.findCommand("zero.setup").run();
+    expect(sessionHarness.navigations).toEqual([
+      { type: "plugin", name: ZERO_ROUTE_NAME },
+      { type: "plugin", name: ZERO_SETUP_ROUTE_NAME },
+    ]);
+
+    const setupFrame = await renderToText(() => sessionHarness.routes.get(ZERO_SETUP_ROUTE_NAME)!(), 110, 22);
+    expect(setupFrame).toContain("Esc: Back");
+    const setupEscLayer = sessionHarness.getKeymapLayers().at(-1);
+    expect(setupEscLayer?.mode).toBe("base");
+    const setupEscCmd = setupEscLayer?.commands?.find((cmd) => cmd.bind === "escape");
+    expect(setupEscCmd).toBeDefined();
+    setupEscCmd?.run();
+    expect(sessionHarness.navigations.at(-1)).toEqual({ type: "session", sessionID: "sess-42" });
+
+    // Re-open ExplorerView route and verify Escape returns to sess-42
+    sessionHarness.findCommand("zero.open").run();
+    const explorerFrame = await renderToText(() => sessionHarness.routes.get(ZERO_ROUTE_NAME)!(), 110, 26);
+    expect(explorerFrame).toContain("Esc: Back");
+    const explorerEscCmd = sessionHarness
+      .getKeymapLayers()
+      .at(-1)
+      ?.commands?.find((cmd) => cmd.bind === "escape");
+    expect(explorerEscCmd).toBeDefined();
+    explorerEscCmd?.run();
+    expect(sessionHarness.navigations.at(-1)).toEqual({ type: "session", sessionID: "sess-42" });
+    if (typeof cleanupSession === "function") await cleanupSession();
+
+    // Home fallback when no prior non-Zero route was recorded
+    const homeHarness = createTuiHarness({ panelOpenResult: false });
+    const cleanupHome = await tuiPlugin.setup(homeHarness.ctx);
+    await flushMicrotasks();
+    await renderToText(() => homeHarness.routes.get(ZERO_ROUTE_NAME)!(), 110, 26);
+    homeHarness
+      .getKeymapLayers()
+      .at(-1)
+      ?.commands?.find((cmd) => cmd.bind === "escape")
+      ?.run();
+    expect(homeHarness.navigations.at(-1)).toEqual({ type: "home" });
+    if (typeof cleanupHome === "function") await cleanupHome();
+  });
+
+  test("SetupWizardView shows connected/unconfigured counts, /zero-connect, and c keybind dispatching provider.connect", async () => {
+    const wizardProviders: readonly ProviderMeta[] = [
+      {
+        id: "openrouter/free",
+        name: "OpenRouter Free",
+        category: "free_router",
+        status: "active",
+        zeroEligible: true,
+        billableRisk: false,
+        aliases: ["openrouter"],
+        caveats: ["rate_limited"],
+        opencodeProviderId: "openrouter",
+        envVars: ["OPENROUTER_API_KEY"],
+        configured: true,
+        visibleModelCount: 12,
+        totalModelCount: 300,
+        notes: "Connected router",
+      },
+      {
+        id: "inferx",
+        name: "InferX",
+        category: "free_router",
+        status: "active",
+        zeroEligible: true,
+        billableRisk: false,
+        aliases: [],
+        caveats: ["rate_limited"],
+        opencodeProviderId: "inferx",
+        envVars: ["INFERX_API_KEY"],
+        configured: false,
+        visibleModelCount: 0,
+        totalModelCount: 0,
+        notes: "Unconfigured router",
+      },
+      {
+        id: "openrouter/auto",
+        name: "OpenRouter Auto (Billable)",
+        category: "billable_router",
+        status: "billable",
+        zeroEligible: false,
+        billableRisk: true,
+        aliases: ["openrouter-auto"],
+        caveats: ["billable_routing"],
+        configured: true,
+        visibleModelCount: 0,
+        totalModelCount: 1,
+        notes: "Billable trap should never get positive checkmark",
+      },
+      {
+        id: "commandcode-go",
+        name: "CommandCode Go",
+        category: "broken_trap",
+        status: "broken",
+        zeroEligible: false,
+        billableRisk: false,
+        aliases: ["commandcode"],
+        caveats: ["cli_only_403"],
+        configured: true,
+        visibleModelCount: 0,
+        totalModelCount: 2,
+        notes: "Broken trap should never get positive checkmark",
+      },
+    ];
+
+    const summary = summarizeProviders(wizardProviders);
+    expect(summary.connected.map((p) => p.id)).toEqual(["openrouter/free"]);
+    expect(summary.unconfiguredZero.map((p) => p.id)).toEqual(["inferx"]);
+    expect(summary.billableOrTraps.map((p) => p.id)).toEqual(["openrouter/auto", "commandcode-go"]);
+
+    const harness = createTuiHarness({ providers: wizardProviders });
+    const cleanup = await tuiPlugin.setup(harness.ctx);
+    await flushMicrotasks();
+
+    const connectCmd = harness.findCommand("zero.connect");
+    expect(connectCmd.slash?.name).toBe("zero-connect");
+    connectCmd.run();
+    expect(harness.dispatchedCommands).toEqual(["provider.connect"]);
+
+    const setupFrame = await renderToText(() => harness.routes.get(ZERO_SETUP_ROUTE_NAME)!(), 110, 22);
+    expect(setupFrame).toContain("Connected: 1 · Not Connected: 1");
+    expect(setupFrame).toContain("✓ OpenRouter Free (12/300 models)");
+    expect(setupFrame).not.toContain("✓ OpenRouter Auto");
+    expect(setupFrame).not.toContain("✓ CommandCode Go");
+    expect(setupFrame).toContain("InferX (free_router) · /connect:inferx · INFERX_API_KEY");
+    expect(setupFrame).toContain("c: Connect Provider (/connect) · Esc: Back");
+
+    const setupLayer = harness.getKeymapLayers().at(-1);
+    const cBind = setupLayer?.commands?.find((cmd) => cmd.bind === "c");
+    expect(cBind).toBeDefined();
+    cBind?.run();
+    expect(harness.dispatchedCommands).toEqual(["provider.connect", "provider.connect"]);
+    if (typeof cleanup === "function") await cleanup();
+
+    // Fallback toast when keymap.dispatch is unavailable
+    const noDispatchHarness = createTuiHarness({ disableKeymapDispatch: true });
+    const cleanupNoDispatch = await tuiPlugin.setup(noDispatchHarness.ctx);
+    await flushMicrotasks();
+    noDispatchHarness.findCommand("zero.connect").run();
+    expect(
+      noDispatchHarness.toasts.some((t) => t.message.includes("Run /connect or opencode auth login")),
+    ).toBe(true);
+    if (typeof cleanupNoDispatch === "function") await cleanupNoDispatch();
   });
 
   test("reactively syncs on model.updated, stateChanged, failoverTriggered and disposes all listeners/slots/routes on teardown", async () => {

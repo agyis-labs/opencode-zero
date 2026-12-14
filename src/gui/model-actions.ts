@@ -1,4 +1,5 @@
 import type { SetDefaultModelInput, SetDefaultModelOutput } from "../rpc/contract.ts";
+import type { ProviderMeta } from "../shared/types.ts";
 
 export interface ModelSwitchTarget {
   readonly providerID: string;
@@ -170,4 +171,78 @@ export function openExternalDocsUrl(
     return true;
   }
   return false;
+}
+
+export interface ConnectProviderOutcome {
+  readonly ok: boolean;
+  readonly via: "command" | "settings" | "none";
+}
+
+/**
+ * Triggers the native OpenCode provider connect flow, falling back to Settings > Providers.
+ */
+export function connectProviderInHost(
+  commands: { readonly run?: ((id: string) => boolean) | undefined } | undefined,
+  layout: { readonly settings?: ((tab?: string) => void) | undefined } | undefined,
+): ConnectProviderOutcome {
+  if (commands !== undefined && typeof commands.run === "function") {
+    if (commands.run("provider.connect") === true) {
+      return { ok: true, via: "command" };
+    }
+  }
+  if (layout !== undefined && typeof layout.settings === "function") {
+    layout.settings("providers");
+    return { ok: true, via: "settings" };
+  }
+  return { ok: false, via: "none" };
+}
+
+/**
+ * Generates a sanitized OpenCode v2.5.1 setup command or opencode.json config snippet.
+ */
+export function buildProviderSetupSnippet(provider: ProviderMeta): string {
+  const connectId = provider.opencodeProviderId ?? provider.id;
+  if (provider.authMethod === "local" || provider.authMethod === "custom_config") {
+    const baseURL =
+      connectId === "ollama"
+        ? "http://127.0.0.1:11434/v1"
+        : connectId === "lmstudio"
+          ? "http://127.0.0.1:1234/v1"
+          : "http://127.0.0.1:8000/v1";
+    return JSON.stringify(
+      {
+        providers: {
+          [connectId]: {
+            package: "@opencode/ai/providers/openai-compatible",
+            settings: {
+              baseURL,
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+  }
+
+  const envHint =
+    provider.envVars !== undefined && provider.envVars.length > 0
+      ? ` or set ${provider.envVars.join(" / ")}`
+      : "";
+  return `opencode auth login  # Select "${provider.name}" (id: ${connectId})${envHint}`;
+}
+
+/**
+ * Copies the provider's sanitized setup snippet to the host clipboard when available.
+ */
+export async function copyProviderSetupSnippet(
+  system: { readonly copy?: ((text: string) => Promise<void>) | undefined } | undefined,
+  provider: ProviderMeta,
+): Promise<{ readonly ok: boolean; readonly snippet: string }> {
+  const snippet = buildProviderSetupSnippet(provider);
+  if (system !== undefined && typeof system.copy === "function") {
+    await system.copy(snippet);
+    return { ok: true, snippet };
+  }
+  return { ok: false, snippet };
 }

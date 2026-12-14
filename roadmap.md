@@ -46,4 +46,4 @@
 
 - [x] GUI side panel (grouped family browser, caveat badges, cooldown indicators), composer pill, `/zero` command dialog, and `Settings > Zero` page (`src/gui/`, `tests/gui.test.tsx`)
 - [x] TUI `/zero` keymap layer, prompt footer status slot, session panel slot, and router view (`src/tui/`, `tests/tui.test.tsx`)
-- [ ] End-to-end verification against OpenCode v2.5.1 host externals and release packaging (`scripts/live-smoke.ts` standalone/daemon helper and `package.json` metadata/exports ready; final v1.0.0 release cut pending)
+- [x] End-to-end verification against OpenCode v2.5.1 host externals, interactive Desktop GUI + OpenTUI PTY verification, live daemon Basic-auth smoke checks (`scripts/live-smoke.ts`), 35-provider onboarding guide (`docs/providers.md`) & Setup Wizard tooling, dual-OS CI + tarball manifest checks (`.github/workflows/ci.yml`), and `prepack`/`prepublishOnly` release packaging (`v0.1.0` ready)

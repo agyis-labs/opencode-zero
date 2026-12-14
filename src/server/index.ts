@@ -212,6 +212,40 @@ export default Plugin.define({
       }
     });
 
+    const getActiveProviderIDs = async (): Promise<ReadonlySet<string>> => {
+      const ids = new Set<string>();
+      for (const entry of catalogCache.values()) {
+        ids.add(entry.providerID.toLowerCase());
+      }
+      const listFn = (
+        ctx.provider as { readonly list?: () => Promise<unknown> } | undefined
+      )?.list;
+      if (typeof listFn === "function") {
+        try {
+          const raw = await listFn();
+          const items = Array.isArray(raw)
+            ? raw
+            : typeof raw === "object" &&
+                raw !== null &&
+                "data" in raw &&
+                Array.isArray((raw as { readonly data?: unknown }).data)
+              ? (raw as { readonly data: readonly unknown[] }).data
+              : [];
+          for (const item of items) {
+            if (typeof item === "object" && item !== null && "id" in item) {
+              const id = (item as { readonly id?: unknown }).id;
+              if (typeof id === "string" && id.trim().length > 0) {
+                ids.add(id.trim().toLowerCase());
+              }
+            }
+          }
+        } catch (error) {
+          console.warn("[@agyis-labs/opencode-zero] provider.list lookup failed:", error);
+        }
+      }
+      return ids;
+    };
+
     const handlers = createZeroRpcHandlers({
       policyStore,
       registrySync,
@@ -219,6 +253,7 @@ export default Plugin.define({
       getCatalogEntries: () => Array.from(catalogCache.values()),
       getCatalogEntry: (key) => catalogCache.get(key),
       getCatalogSize: () => catalogCache.size,
+      getActiveProviderIDs,
       reloadModels: () => ctx.model.reload(),
       switchSessionModel: (input) => ctx.session.switchModel(input),
       buildState: buildZeroState,

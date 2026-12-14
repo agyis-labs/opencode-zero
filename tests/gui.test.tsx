@@ -248,7 +248,7 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
   let solidWebClient: { readonly render: (code: () => unknown, element: HTMLElement) => () => void; readonly insert: (parent: Node, accessor: unknown) => void };
   let loadGuiPlugin: () => {
     readonly plugin: { readonly setup: (ctx: unknown) => (() => void) | void };
-    readonly tokens: { readonly Panel: unknown; readonly ComposerPill: unknown; readonly Command: unknown; readonly SettingsPage: unknown; readonly TitlebarItem: unknown; readonly Slot: unknown; readonly MenuItem: unknown };
+    readonly tokens: { readonly Panel: unknown; readonly ComposerPill: unknown; readonly Command: unknown; readonly SettingsPage: unknown; readonly TitlebarItem: unknown; readonly MenuItem: unknown };
   };
 
   beforeAll(() => {
@@ -281,7 +281,6 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
         Command: { kind: "registry", id: "command" } as const,
         SettingsPage: { kind: "registry", id: "settings.page" } as const,
         TitlebarItem: { kind: "registry", id: "titlebar.item" } as const,
-        Slot: { kind: "registry", id: "slot" } as const,
         MenuItem: { kind: "registry", id: "menu.item" } as const,
       };
       const customRequire = (spec: string): unknown => {
@@ -695,7 +694,7 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     if (typeof cleanup === "function") cleanup();
   });
 
-  test("TitlebarItem, window.bottom Slot on New Session, MenuItem session.panel, Command zero.panel, and location RPC options", async () => {
+  test("TitlebarItem on New Session, MenuItem session.panel, Command zero.panel, and location RPC options", async () => {
     const { plugin, tokens } = loadGuiPlugin();
     const host = createInteractiveHost({ noSession: true, location: { directory: "/repo/app" } });
     const cleanup = plugin.setup(host.ctx);
@@ -707,36 +706,15 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     expect(tbView.label).toContain("$0 · 3/3");
     tbView.run?.();
     expect(host.dialogRenderers.length).toBe(1);
-
-    const slotDef = host.contributions.get(tokens.Slot) as { readonly at: string; readonly order?: number; readonly render: (i: Record<string, never>) => unknown };
-    expect(slotDef.at).toBe("window.bottom");
-    expect(slotDef.order).toBe(10);
-    const slotMount = mountInDom(() => slotDef.render({}));
-    const barEl = slotMount.root.querySelector('[data-testid="zero-window-bottom-bar"]');
-    expect(barEl).not.toBeNull();
-    expect(barEl?.textContent ?? "").toContain("Default: openrouter/google/gemma-4-31b-it:free");
-    expect(barEl?.textContent ?? "").toContain("1 cooldown");
-    clickButtonByText(slotMount.root, "Open Zero Picker (/zero)");
-    expect(host.dialogRenderers.length).toBe(2);
-    clickButtonByText(slotMount.root, "Disable $0 Filter");
-    await flushMicrotasks();
-    expect(host.policyPatches[0]).toEqual({ enabled: false });
-    host.initialClient.listeners.get("stateChanged")?.({ data: { state: makeState({ activeCooldowns: [] }) } });
-    expect(barEl?.textContent ?? "").not.toContain("cooldown");
-    clickButtonByText(slotMount.root, "Settings");
-    expect(host.settingsOpened).toEqual(["zero"]);
-    clickButtonByText(slotMount.root, "Sync Registry");
-    await flushMicrotasks();
-    expect(host.syncCalls).toEqual([{ force: true }]);
+    expect(Array.from(host.contributions.keys()).some((k) => (k as { readonly id?: string }).id === "slot")).toBe(false);
 
     const commands = (host.contributionLists.get(tokens.Command) ?? []) as Array<{ readonly id: string; readonly slash?: { readonly name: string }; readonly run: () => void }>;
     const panelCmd = commands.find((c) => c.id === "zero.panel")!;
     expect(panelCmd.slash?.name).toBe("zero-panel");
     panelCmd.run();
-    expect(host.dialogRenderers.length).toBe(3);
+    expect(host.dialogRenderers.length).toBe(2);
 
     host.setCurrentSession(host.session);
-    expect(slotMount.root.querySelector('[data-testid="zero-window-bottom-bar"]')).toBeNull();
 
     const menuGetter = host.contributions.get(tokens.MenuItem) as () => { readonly menu: string; readonly id: string; readonly keybind?: string; readonly opened?: boolean; readonly run: () => void };
     expect(menuGetter()).toMatchObject({ menu: "session.panel", id: "zero-panel", keybind: "zero.panel" });
@@ -749,7 +727,6 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
       { key: "@agyis-labs/opencode-zero:workspace", session: host.session, options: { tab: "open" } },
       { key: "@agyis-labs/opencode-zero:workspace", session: host.session, options: { tab: "open" } },
     ]);
-    slotMount.dispose();
     if (typeof cleanup === "function") cleanup();
   });
 

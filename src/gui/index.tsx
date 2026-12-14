@@ -1,4 +1,4 @@
-import { createEffect, createRoot, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createRoot, createSignal, onCleanup, untrack } from "solid-js";
 import {
   Command,
   ComposerPill,
@@ -6,7 +6,6 @@ import {
   Panel,
   Plugin,
   SettingsPage,
-  Slot,
   TitlebarItem,
   type ComposerPillProps,
   type ComposerPillView,
@@ -27,7 +26,6 @@ import type {
 import { ZeroCommandDialog } from "./components/ZeroCommandDialog.tsx";
 import { ZeroSettingsPage, ZERO_SETTINGS_ENTRIES } from "./components/ZeroSettingsPage.tsx";
 import { ZeroSidePanel } from "./components/ZeroSidePanel.tsx";
-import { ZeroWindowBottomBar } from "./components/ZeroWindowBottomBar.tsx";
 import {
   openExternalDocsUrl,
   setDefaultModelForNewChats,
@@ -580,25 +578,6 @@ export default Plugin.define({
     });
 
     ctx.add(TitlebarItem, () => buildTitlebarItemView(state(), busy(), openZeroDialog));
-
-    ctx.add(Slot, {
-      at: "window.bottom",
-      order: 10,
-      render: () => (
-        <Show when={getCurrentSessionID() === undefined}>
-          <ZeroWindowBottomBar
-            ui={ctx.ui}
-            state={state()}
-            busy={busy()}
-            lastError={lastError()}
-            onOpenDialog={openZeroDialog}
-            onTogglePolicy={() => void updatePolicy({ enabled: !state().policy.enabled })}
-            onOpenSettings={() => ctx.layout.settings("zero")}
-            onSyncRegistry={() => void triggerRegistrySync()}
-          />
-        </Show>
-      ),
-    });
 
     ctx.add(MenuItem, () => {
       const currentState = state();

@@ -1,14 +1,18 @@
-import { createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal, onCleanup, Show, untrack } from "solid-js";
 import {
   Command,
   ComposerPill,
+  MenuItem,
   Panel,
   Plugin,
   SettingsPage,
+  Slot,
+  TitlebarItem,
   type ComposerPillProps,
   type ComposerPillView,
   type PanelProps,
   type PanelTab,
+  type SessionRef,
 } from "@opencode/plugin/gui";
 import { ZeroRpc, type ZeroPolicyPatch } from "../rpc/contract.ts";
 import type {
@@ -23,6 +27,7 @@ import type {
 import { ZeroCommandDialog } from "./components/ZeroCommandDialog.tsx";
 import { ZeroSettingsPage, ZERO_SETTINGS_ENTRIES } from "./components/ZeroSettingsPage.tsx";
 import { ZeroSidePanel } from "./components/ZeroSidePanel.tsx";
+import { ZeroWindowBottomBar } from "./components/ZeroWindowBottomBar.tsx";
 import {
   openExternalDocsUrl,
   setDefaultModelForNewChats,
@@ -33,11 +38,20 @@ import {
 } from "./model-actions.ts";
 import {
   buildComposerPillView,
+  buildTitlebarItemView,
   DEFAULT_EXPLORER_FACETS,
   INITIAL_ZERO_STATE,
   toggleExplorerFacet,
   type SidePanelTabId,
 } from "./types.ts";
+
+const STALE_REFRESH_INTERVAL_MS = 15_000;
+const REFRESH_THROTTLE_MS = 3_000;
+
+interface ZeroRpcOptions {
+  readonly signal: AbortSignal;
+  readonly location?: SessionRef["location"];
+}
 
 function findMatchingEntry(
   entries: readonly CatalogEntry[],
@@ -75,7 +89,21 @@ export default Plugin.define({
       }
     };
 
+    let clientEpoch = 0;
+    let lastRefreshAt = 0;
+    let lastRefreshAttemptAt = 0;
+    let refreshStateInFlight: Promise<void> | undefined;
+    let refreshStateInFlightEpoch = -1;
+
     const getRpc = () => ctx.client.rpc(ZeroRpc);
+
+    const getRpcOptions = (sessionOverride?: SessionRef): ZeroRpcOptions => {
+      const session =
+        sessionOverride ??
+        (typeof ctx.sessions?.current === "function" ? ctx.sessions.current() : undefined);
+      const location = session?.location;
+      return location !== undefined ? { signal: ctx.signal, location } : { signal: ctx.signal };
+    };
 
     const getSessionClient = (): AdaptiveSessionClientLike | undefined => {
       const client = ctx.client as { readonly session?: AdaptiveSessionClientLike };
@@ -115,7 +143,7 @@ export default Plugin.define({
       setLastError(`${action}: ${detail}`);
     };
 
-    const refreshCatalog = async (): Promise<void> => {
+    const refreshCatalog = async (expectedEpoch: number = clientEpoch): Promise<void> => {
       const rpc = getRpc();
       if (typeof rpc.listCatalog !== "function") {
         return;
@@ -123,59 +151,96 @@ export default Plugin.define({
       try {
         const res = await rpc.listCatalog(
           { includeHidden: true, groupBy: "flat" },
-          { signal: ctx.signal },
+          getRpcOptions(),
         );
-        if (!ctx.signal.aborted) {
+        if (!ctx.signal.aborted && expectedEpoch === clientEpoch) {
           const flattened = res.groups.flatMap((group) => group.entries);
           setEntries(flattened);
         }
       } catch (error) {
-        if (!ctx.signal.aborted) {
+        if (!ctx.signal.aborted && expectedEpoch === clientEpoch) {
           reportError("Load catalog failed", error);
         }
       }
     };
 
-    const refreshProviders = async (): Promise<void> => {
+    const refreshProviders = async (expectedEpoch: number = clientEpoch): Promise<void> => {
       const rpc = getRpc();
       if (typeof rpc.listProviders !== "function") {
         return;
       }
       try {
-        const res = await rpc.listProviders({}, { signal: ctx.signal });
-        if (!ctx.signal.aborted) {
+        const res = await rpc.listProviders({}, getRpcOptions());
+        if (!ctx.signal.aborted && expectedEpoch === clientEpoch) {
           setProviders(res.providers);
         }
       } catch (error) {
-        if (!ctx.signal.aborted) {
+        if (!ctx.signal.aborted && expectedEpoch === clientEpoch) {
           reportError("Load providers failed", error);
         }
       }
     };
 
-    const refreshState = async (): Promise<void> => {
-      try {
-        const next = await getRpc().getState({}, { signal: ctx.signal });
-        if (!ctx.signal.aborted) {
-          applyServerState(next);
-          setLastError(undefined);
-        }
-      } catch (error) {
-        if (!ctx.signal.aborted) {
-          reportError("Load state failed", error);
-        }
+    const refreshState = async (expectedEpoch: number = clientEpoch): Promise<void> => {
+      if (refreshStateInFlight !== undefined && refreshStateInFlightEpoch === expectedEpoch) {
+        return refreshStateInFlight;
       }
+      let run: Promise<void> | undefined;
+      run = (async () => {
+        lastRefreshAttemptAt = Date.now();
+        try {
+          const next = await getRpc().getState({}, getRpcOptions());
+          if (!ctx.signal.aborted && expectedEpoch === clientEpoch) {
+            applyServerState(next);
+            setLastError(undefined);
+            lastRefreshAt = Date.now();
+          }
+        } catch (error) {
+          if (!ctx.signal.aborted && expectedEpoch === clientEpoch) {
+            reportError("Load state failed", error);
+          }
+        } finally {
+          if (refreshStateInFlight === run) {
+            refreshStateInFlight = undefined;
+            refreshStateInFlightEpoch = -1;
+          }
+        }
+      })();
+      refreshStateInFlight = run;
+      refreshStateInFlightEpoch = expectedEpoch;
+      return run;
     };
 
-    const refreshAll = async (): Promise<void> => {
-      await refreshState();
-      await Promise.all([refreshCatalog(), refreshProviders()]);
+    const refreshAll = async (expectedEpoch: number = clientEpoch): Promise<void> => {
+      await refreshState(expectedEpoch);
+      if (ctx.signal.aborted || expectedEpoch !== clientEpoch) {
+        return;
+      }
+      await Promise.all([refreshCatalog(expectedEpoch), refreshProviders(expectedEpoch)]);
+    };
+
+    const maybeRefreshIfStale = (): void => {
+      const now = Date.now();
+      const currentTotal = untrack(() => state().totalModels);
+      const isStale = currentTotal === 0 || now - lastRefreshAt >= STALE_REFRESH_INTERVAL_MS;
+      if (!isStale) {
+        return;
+      }
+      if (refreshStateInFlight !== undefined || now - lastRefreshAttemptAt < REFRESH_THROTTLE_MS) {
+        return;
+      }
+      const epoch = clientEpoch;
+      queueMicrotask(() => {
+        if (!ctx.signal.aborted && epoch === clientEpoch) {
+          void refreshState(epoch);
+        }
+      });
     };
 
     const updatePolicy = async (patch: ZeroPolicyPatch): Promise<void> => {
       setBusy(true);
       try {
-        const next = await getRpc().setPolicy(patch, { signal: ctx.signal });
+        const next = await getRpc().setPolicy(patch, getRpcOptions());
         if (!ctx.signal.aborted) {
           setState(next);
           if (patch.groupBy !== undefined) {
@@ -185,6 +250,7 @@ export default Plugin.define({
             setSortBy(next.policy.sortBy);
           }
           setLastError(undefined);
+          lastRefreshAt = Date.now();
           await refreshCatalog();
         }
       } catch (error) {
@@ -201,7 +267,7 @@ export default Plugin.define({
     const triggerRegistrySync = async (): Promise<void> => {
       setBusy(true);
       try {
-        await getRpc().syncRegistry({ force: true }, { signal: ctx.signal });
+        await getRpc().syncRegistry({ force: true }, getRpcOptions());
         await refreshAll();
       } catch (error) {
         if (!ctx.signal.aborted) {
@@ -268,7 +334,7 @@ export default Plugin.define({
       setBusy(true);
       try {
         await setDefaultModelForNewChats(
-          (input) => rpc.setDefaultModel(input, { signal: ctx.signal }),
+          (input) => rpc.setDefaultModel(input, getRpcOptions()),
           {
             providerID: entry.providerID,
             modelID: entry.modelID,
@@ -337,7 +403,7 @@ export default Plugin.define({
       try {
         await rpc.clearCooldown(
           key !== undefined ? { key } : { all: true },
-          { signal: ctx.signal },
+          getRpcOptions(),
         );
         if (!ctx.signal.aborted) {
           setLastError(undefined);
@@ -372,7 +438,7 @@ export default Plugin.define({
             reason: "manual_trigger",
             ...(sessionID !== undefined ? { sessionID } : {}),
           },
-          { signal: ctx.signal },
+          getRpcOptions(),
         );
         if (!ctx.signal.aborted) {
           setLastError(undefined);
@@ -417,6 +483,17 @@ export default Plugin.define({
           onStartChat={(entry) => void handleStartChat(entry)}
         />
       ));
+    };
+
+    const openZeroSidePanel = (sessionOverride?: SessionRef): void => {
+      const session =
+        sessionOverride ??
+        (typeof ctx.sessions?.current === "function" ? ctx.sessions.current() : undefined);
+      if (session !== undefined && typeof ctx.layout?.open === "function") {
+        ctx.layout.open(`${ctx.id}:workspace`, session, { tab: "open" });
+        return;
+      }
+      openZeroDialog();
     };
 
     const panelTab: PanelTab = {
@@ -469,6 +546,7 @@ export default Plugin.define({
       order: 10,
       show: (pillProps: ComposerPillProps): ComposerPillView => {
         const currentState = state();
+        maybeRefreshIfStale();
         const activeModel = getActiveModel(pillProps?.screen);
         const activeEntry = findMatchingEntry(entries(), activeModel);
         const sessionID = pillProps?.session?.id;
@@ -479,6 +557,7 @@ export default Plugin.define({
           activeEntry,
           onOpenDialog: openZeroDialog,
           onTogglePolicy: () => void updatePolicy({ enabled: !currentState.policy.enabled }),
+          onOpenSidePanel: () => openZeroSidePanel(pillProps?.session),
           onSyncRegistry: () => void triggerRegistrySync(),
           onOpenSettings: () => ctx.layout.settings("zero"),
           onFailoverNext:
@@ -497,6 +576,63 @@ export default Plugin.define({
               ? () => void handleClearCooldown(undefined)
               : undefined,
         });
+      },
+    });
+
+    ctx.add(TitlebarItem, () => buildTitlebarItemView(state(), busy(), openZeroDialog));
+
+    ctx.add(Slot, {
+      at: "window.bottom",
+      order: 10,
+      render: () => (
+        <Show when={getCurrentSessionID() === undefined}>
+          <ZeroWindowBottomBar
+            ui={ctx.ui}
+            state={state()}
+            busy={busy()}
+            lastError={lastError()}
+            onOpenDialog={openZeroDialog}
+            onTogglePolicy={() => void updatePolicy({ enabled: !state().policy.enabled })}
+            onOpenSettings={() => ctx.layout.settings("zero")}
+            onSyncRegistry={() => void triggerRegistrySync()}
+          />
+        </Show>
+      ),
+    });
+
+    ctx.add(MenuItem, () => {
+      const currentState = state();
+      const session =
+        typeof ctx.sessions?.current === "function" ? ctx.sessions.current() : undefined;
+      const panelState =
+        session !== undefined && typeof ctx.layout?.state === "function"
+          ? ctx.layout.state(`${ctx.id}:workspace`, session)
+          : "closed";
+      const isOpened = panelState !== "closed";
+
+      return {
+        menu: "session.panel" as const,
+        id: "zero-panel",
+        title: "Zero Explorer",
+        icon: "models" as const,
+        keybind: "zero.panel",
+        description: `${currentState.visibleModels}/${currentState.totalModels} $0`,
+        ...(isOpened ? { opened: true } : {}),
+        run: () => openZeroSidePanel(),
+      };
+    });
+
+    ctx.add(Command, {
+      id: "zero.panel",
+      title: "Open Zero Side Panel",
+      description: "Open the Zero Explorer, Pools & Setup Wizard side panel",
+      group: "Zero",
+      section: "model",
+      slash: {
+        name: "zero-panel",
+      },
+      run: () => {
+        openZeroSidePanel();
       },
     });
 
@@ -533,37 +669,62 @@ export default Plugin.define({
       ),
     });
 
-    const stopStateEvents = getRpc().events.on(
-      "stateChanged",
-      (event) => {
-        if (!ctx.signal.aborted) {
-          applyServerState(event.data.state);
-          void refreshCatalog();
-        }
-      },
-      { signal: ctx.signal },
-    );
+    let disposeSyncEffect: (() => void) | undefined;
+    createRoot((dispose) => {
+      disposeSyncEffect = dispose;
+      createEffect(() => {
+        const client = ctx.client;
+        const serverIds = typeof ctx.servers?.list === "function" ? ctx.servers.list() : [];
+        const serverSnapshots = serverIds.map((id) => {
+          const ref = ctx.servers.get(id);
+          return { id, connected: ref?.connected === true, client: ref?.client };
+        });
+        const hasServers = serverSnapshots.length > 0;
+        const anyConnected = serverSnapshots.some((item) => item.connected);
 
-    const stopFailoverEvents = getRpc().events.on(
-      "failoverTriggered",
-      (event) => {
-        if (!ctx.signal.aborted) {
-          const ev = event.data.event;
-          ctx.toast.show({
-            title: "Zero 429 Failover",
-            description: `${ev.fromProviderID}/${ev.fromModelID} -> ${ev.toProviderID}/${ev.toModelID}`,
-            variant: "default",
-          });
-        }
-      },
-      { signal: ctx.signal },
-    );
+        const epoch = ++clientEpoch;
+        const rpc = client.rpc(ZeroRpc);
 
-    void refreshAll();
+        const stopStateEvents = rpc.events.on(
+          "stateChanged",
+          (event) => {
+            if (!ctx.signal.aborted && epoch === clientEpoch) {
+              applyServerState(event.data.state);
+              lastRefreshAt = Date.now();
+              void refreshCatalog(epoch);
+            }
+          },
+          { signal: ctx.signal },
+        );
+
+        const stopFailoverEvents = rpc.events.on(
+          "failoverTriggered",
+          (event) => {
+            if (!ctx.signal.aborted && epoch === clientEpoch) {
+              const ev = event.data.event;
+              ctx.toast.show({
+                title: "Zero 429 Failover",
+                description: `${ev.fromProviderID}/${ev.fromModelID} -> ${ev.toProviderID}/${ev.toModelID}`,
+                variant: "default",
+              });
+            }
+          },
+          { signal: ctx.signal },
+        );
+
+        onCleanup(() => {
+          stopStateEvents();
+          stopFailoverEvents();
+        });
+
+        if (!hasServers || anyConnected) {
+          void refreshAll(epoch);
+        }
+      });
+    });
 
     return () => {
-      stopStateEvents();
-      stopFailoverEvents();
+      disposeSyncEffect?.();
     };
   },
 });

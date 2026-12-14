@@ -12,6 +12,7 @@ import {
 } from "../src/gui/model-actions.ts";
 import {
   buildComposerPillView,
+  buildTitlebarItemView,
   DEFAULT_EXPLORER_FACETS,
   formatCaveatLabel,
   formatContextWindow,
@@ -97,7 +98,7 @@ function makeState(overrides: Partial<ZeroState> = {}): ZeroState {
 }
 
 async function flushMicrotasks(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 16; i += 1) {
     await Promise.resolve();
   }
 }
@@ -159,42 +160,33 @@ describe("GUI pure helpers and adaptive model switching", () => {
 
     const noop = () => undefined;
     const pill = buildComposerPillView({
-      state: makeState(),
-      activeEntry: SAMPLE_ENTRIES[0],
-      onOpenDialog: noop,
-      onTogglePolicy: noop,
-      onSyncRegistry: noop,
-      onOpenSettings: noop,
-      onFailoverNext: noop,
-      onClearCooldowns: noop,
+      state: makeState(), activeEntry: SAMPLE_ENTRIES[0],
+      onOpenDialog: noop, onTogglePolicy: noop, onOpenSidePanel: noop,
+      onSyncRegistry: noop, onOpenSettings: noop, onFailoverNext: noop, onClearCooldowns: noop,
     });
     expect(pill.label).toBe("$0 Free · 131K · 1 cd");
     expect(pill.tone).toBe("warning");
     expect(pill.rows?.map((r) => r.id)).toEqual([
-      "open-dialog", "toggle-policy", "failover-next", "clear-cooldowns", "open-settings", "sync-registry",
+      "open-dialog", "toggle-policy", "open-panel", "failover-next", "clear-cooldowns", "open-settings", "sync-registry",
     ]);
+
+    const tb = buildTitlebarItemView(makeState(), false, noop);
+    expect(tb).toMatchObject({ id: "zero-status", icon: "models", pressed: true, busy: false, label: "$0 · 3/3 · 1 cd" });
+    const tbOff = buildTitlebarItemView(makeState({ policy: { ...DEFAULT_ZERO_POLICY, enabled: false }, activeCooldowns: [] }), true, noop);
+    expect(tbOff).toMatchObject({ pressed: false, busy: true, label: "Zero Off · 3/3" });
 
     const offPill = buildComposerPillView({
       state: makeState({ policy: { ...DEFAULT_ZERO_POLICY, enabled: false }, activeCooldowns: [] }),
-      onOpenDialog: noop,
-      onTogglePolicy: noop,
-      onSyncRegistry: noop,
-      onOpenSettings: noop,
+      onOpenDialog: noop, onTogglePolicy: noop, onSyncRegistry: noop, onOpenSettings: noop,
     });
     expect(offPill.label).toBe("Zero Off · 3 models");
     expect(offPill.tone).toBeUndefined();
   });
 
   test("adaptive switchActiveModel prefers composer.setModel (v2.6+) and falls back to session.switchModel (v2.5.1)", async () => {
-    const composerCalls: Array<Record<string, unknown>> = [];
-    const sessionCalls: Array<Record<string, unknown>> = [];
-
+    const composerCalls: Array<Record<string, unknown>> = [], sessionCalls: Array<Record<string, unknown>> = [];
     const v26 = await switchActiveModel(
-      {
-        screen: { composer: { setModel: (m) => (composerCalls.push(m), true) } },
-        sessionClient: { switchModel: async (i) => { sessionCalls.push(i); } },
-        currentSessionID: "sess-1",
-      },
+      { screen: { composer: { setModel: (m) => (composerCalls.push(m), true) } }, sessionClient: { switchModel: async (i) => { sessionCalls.push(i); } }, currentSessionID: "sess-1" },
       { providerID: "openrouter", modelID: "google/gemma-4-31b-it:free", variant: "high" },
     );
     expect(v26).toEqual({ ok: true, via: "composer" });
@@ -202,11 +194,7 @@ describe("GUI pure helpers and adaptive model switching", () => {
     expect(sessionCalls.length).toBe(0);
 
     const fallbackFalse = await switchActiveModel(
-      {
-        screen: { composer: { setModel: () => false } },
-        sessionClient: { switchModel: async (i) => { sessionCalls.push(i); } },
-        currentSessionID: "sess-2",
-      },
+      { screen: { composer: { setModel: () => false } }, sessionClient: { switchModel: async (i) => { sessionCalls.push(i); } }, currentSessionID: "sess-2" },
       { providerID: "groq", modelID: "llama-3.3-70b" },
     );
     expect(fallbackFalse).toEqual({ ok: true, via: "session" });
@@ -224,20 +212,16 @@ describe("GUI pure helpers and adaptive model switching", () => {
   test("setDefaultModelForNewChats, startChatWithModel, and openExternalDocsUrl enforce contracts", async () => {
     const defaultCalls: Array<Record<string, unknown>> = [];
     const res = await setDefaultModelForNewChats(
-      async (input) => {
-        defaultCalls.push(input as Record<string, unknown>);
-        return { providerID: input.providerID, modelID: input.modelID, appliedToSession: true };
-      },
+      async (input) => (defaultCalls.push(input as Record<string, unknown>), { providerID: input.providerID, modelID: input.modelID, appliedToSession: true }),
       { providerID: "openrouter", modelID: "gemma:free", variant: "fast", sessionID: "s1" },
     );
     expect(res.appliedToSession).toBe(true);
     expect(defaultCalls[0]).toEqual({ providerID: "openrouter", modelID: "gemma:free", variant: "fast", sessionID: "s1" });
 
-    const createdPayloads: Array<Record<string, unknown>> = [];
-    const switchedPayloads: Array<Record<string, unknown>> = [];
+    const createdPayloads: Array<Record<string, unknown>> = [], switchedPayloads: Array<Record<string, unknown>> = [];
     const started = await startChatWithModel(
       {
-        create: async (i) => { createdPayloads.push((i ?? {}) as Record<string, unknown>); return { id: "sess-new" }; },
+        create: async (i) => (createdPayloads.push((i ?? {}) as Record<string, unknown>), { id: "sess-new" }),
         switchModel: async (i) => { switchedPayloads.push(i as Record<string, unknown>); },
       },
       { providerID: "openrouter", modelID: "gemma:free", title: "Zero Chat" },
@@ -260,13 +244,11 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
   let prevDocument: typeof globalThis.document | undefined;
   let prevWindow: typeof globalThis.window | undefined;
   let prevHTMLElement: typeof globalThis.HTMLElement | undefined;
-  let solidWebClient: {
-    readonly render: (code: () => unknown, element: HTMLElement) => () => void;
-    readonly insert: (parent: Node, accessor: unknown) => void;
-  };
+  let solidRuntime: { readonly createSignal: <T>(v: T) => [() => T, (v: T | ((p: T) => T)) => T] };
+  let solidWebClient: { readonly render: (code: () => unknown, element: HTMLElement) => () => void; readonly insert: (parent: Node, accessor: unknown) => void };
   let loadGuiPlugin: () => {
     readonly plugin: { readonly setup: (ctx: unknown) => (() => void) | void };
-    readonly tokens: { readonly Panel: unknown; readonly ComposerPill: unknown; readonly Command: unknown; readonly SettingsPage: unknown };
+    readonly tokens: { readonly Panel: unknown; readonly ComposerPill: unknown; readonly Command: unknown; readonly SettingsPage: unknown; readonly TitlebarItem: unknown; readonly Slot: unknown; readonly MenuItem: unknown };
   };
 
   beforeAll(() => {
@@ -280,7 +262,8 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     Object.assign(globalThis, { window: happyWindow, document: happyWindow.document, HTMLElement: happyWindow.HTMLElement });
 
     const nodeRequire = createRequire(import.meta.url);
-    const solidClient = nodeRequire(resolve(ROOT, "node_modules/solid-js/dist/solid.cjs")) as unknown;
+    const solidClient = nodeRequire(resolve(ROOT, "node_modules/solid-js/dist/solid.cjs")) as typeof solidRuntime;
+    solidRuntime = solidClient;
     const webSource = readFileSync(resolve(ROOT, "node_modules/solid-js/web/dist/web.cjs"), "utf8");
     const webModule: { exports: unknown } = { exports: {} };
     (new Function("require", "module", "exports", webSource) as (r: (s: string) => unknown, m: { exports: unknown }, e: unknown) => void)(
@@ -297,6 +280,9 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
         ComposerPill: { kind: "registry", id: "composer.pill" } as const,
         Command: { kind: "registry", id: "command" } as const,
         SettingsPage: { kind: "registry", id: "settings.page" } as const,
+        TitlebarItem: { kind: "registry", id: "titlebar.item" } as const,
+        Slot: { kind: "registry", id: "slot" } as const,
+        MenuItem: { kind: "registry", id: "menu.item" } as const,
       };
       const customRequire = (spec: string): unknown => {
         if (spec === "@opencode/plugin/gui") return { Plugin: { define: (d: unknown) => d }, ...tokens };
@@ -325,13 +311,7 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     const root = document.createElement("div");
     document.body.appendChild(root);
     const disposeSolid = solidWebClient.render(renderFn, root);
-    return {
-      root,
-      dispose: () => {
-        disposeSolid();
-        root.remove();
-      },
-    };
+    return { root, dispose: () => { disposeSolid(); root.remove(); } };
   }
 
   function createInteractiveHost(options?: {
@@ -339,21 +319,18 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     readonly composerSetModelResult?: boolean | "absent";
     readonly composerModel?: { readonly providerID: string; readonly modelID: string };
     readonly failSync?: boolean;
+    readonly noSession?: boolean;
+    readonly emptyServers?: boolean;
+    readonly location?: { readonly directory: string };
   }) {
-    let currentState = options?.state ?? makeState();
-    const policyPatches: Array<Partial<ZeroPolicy>> = [];
-    const defaultModelCalls: Array<Record<string, unknown>> = [];
-    const clearCooldownCalls: Array<Record<string, unknown>> = [];
-    const failoverCalls: Array<Record<string, unknown>> = [];
-    const syncCalls: Array<Record<string, unknown>> = [];
-    const composerSetModelCalls: Array<Record<string, unknown>> = [];
-    const sessionSwitchCalls: Array<Record<string, unknown>> = [];
-    const sessionCreateCalls: Array<Record<string, unknown>> = [];
-    const openedUrls: string[] = [];
-    const settingsOpened: string[] = [];
+    const policyPatches: Array<Partial<ZeroPolicy>> = [], defaultModelCalls: Array<Record<string, unknown>> = [];
+    const clearCooldownCalls: Array<Record<string, unknown>> = [], failoverCalls: Array<Record<string, unknown>> = [];
+    const syncCalls: Array<Record<string, unknown>> = [], rpcCallOptions: Array<Record<string, unknown> | undefined> = [];
+    const composerSetModelCalls: Array<Record<string, unknown>> = [], sessionSwitchCalls: Array<Record<string, unknown>> = [];
+    const sessionCreateCalls: Array<Record<string, unknown>> = [], openedUrls: string[] = [], settingsOpened: string[] = [];
+    const layoutOpenCalls: Array<{ readonly key: string; readonly session: unknown; readonly options?: unknown }> = [];
     const toasts: Array<{ readonly title: string; readonly description?: string }> = [];
-    const contributions = new Map<unknown, unknown>();
-    const listeners = new Map<string, (event: { readonly data: unknown }) => void>();
+    const contributions = new Map<unknown, unknown>(), contributionLists = new Map<unknown, unknown[]>();
     const dialogRenderers: Array<(handle: { readonly close: () => void }) => unknown> = [];
 
     const mountSlot = (parent: HTMLElement, getVal: () => unknown): void => {
@@ -361,26 +338,18 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
       solidWebClient.insert(slot, getVal);
       parent.appendChild(slot);
     };
-
     const makeBox = (tag: string, role?: string) => (props: Record<string, unknown>) => {
       const el = document.createElement(tag);
       if (role !== undefined) el.setAttribute("role", role);
       if (typeof props.id === "string") el.setAttribute("data-setting-id", props.id);
       if (typeof props.title === "string") el.appendChild(document.createTextNode(`${props.title} `));
-      mountSlot(el, () => props.actions);
-      mountSlot(el, () => props.children);
-      mountSlot(el, () => props.footer);
+      mountSlot(el, () => props.actions); mountSlot(el, () => props.children); mountSlot(el, () => props.footer);
       return el;
     };
-
     const ui = {
-      Dialog: makeBox("section", "dialog"),
-      SettingsLayout: makeBox("section"),
-      SettingsSection: makeBox("section"),
-      SettingsRow: makeBox("div"),
+      Dialog: makeBox("section", "dialog"), SettingsLayout: makeBox("section"), SettingsSection: makeBox("section"), SettingsRow: makeBox("div"),
       Button: (props: Record<string, unknown>) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
+        const btn = document.createElement("button"); btn.type = "button";
         btn.addEventListener("click", (ev) => {
           if (props.disabled === true || props.busy === true) return;
           if (typeof props.onClick === "function") (props.onClick as (e: Event) => void)(ev);
@@ -389,108 +358,107 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
         return btn;
       },
       Switch: (props: Record<string, unknown>) => {
-        const label = document.createElement("label");
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.setAttribute("aria-label", String(props.label ?? ""));
-        input.checked = Boolean(props.checked);
-        input.addEventListener("change", () => {
-          if (typeof props.onChange === "function") (props.onChange as (checked: boolean) => void)(input.checked);
-        });
-        label.appendChild(input);
-        label.appendChild(document.createTextNode(String(props.label ?? "")));
+        const label = document.createElement("label"), input = document.createElement("input");
+        input.type = "checkbox"; input.setAttribute("aria-label", String(props.label ?? "")); input.checked = Boolean(props.checked);
+        input.addEventListener("change", () => { if (typeof props.onChange === "function") (props.onChange as (c: boolean) => void)(input.checked); });
+        label.appendChild(input); label.appendChild(document.createTextNode(String(props.label ?? "")));
         return label;
       },
       Select: (props: Record<string, unknown>) => {
-        const sel = document.createElement("select");
-        sel.setAttribute("aria-label", String(props.label ?? ""));
+        const sel = document.createElement("select"); sel.setAttribute("aria-label", String(props.label ?? ""));
         for (const opt of (props.options ?? []) as ReadonlyArray<{ readonly value: string; readonly label: string }>) {
-          const o = document.createElement("option");
-          o.value = opt.value;
-          o.textContent = opt.label;
+          const o = document.createElement("option"); o.value = opt.value; o.textContent = opt.label;
           if (opt.value === props.value) o.selected = true;
           sel.appendChild(o);
         }
         sel.value = String(props.value ?? "");
-        sel.addEventListener("change", () => {
-          if (typeof props.onChange === "function") (props.onChange as (val: string) => void)(sel.value);
-        });
+        sel.addEventListener("change", () => { if (typeof props.onChange === "function") (props.onChange as (v: string) => void)(sel.value); });
         return sel;
       },
     };
 
-    const activeComposerModel = options?.composerModel ?? {
-      providerID: "openrouter",
-      modelID: "google/gemma-4-31b-it:free",
-    };
-    const composer =
-      options?.composerSetModelResult === "absent"
-        ? { model: () => activeComposerModel }
-        : {
-            model: () => activeComposerModel,
-            setModel: (m: Record<string, unknown>) => (composerSetModelCalls.push(m), options?.composerSetModelResult ?? true),
-          };
+    const activeComposerModel = options?.composerModel ?? { providerID: "openrouter", modelID: "google/gemma-4-31b-it:free" };
+    const composer = options?.composerSetModelResult === "absent"
+      ? { model: () => activeComposerModel }
+      : { model: () => activeComposerModel, setModel: (m: Record<string, unknown>) => (composerSetModelCalls.push(m), options?.composerSetModelResult ?? true) };
     const screen = { composer };
-    const session = { id: "sess-active" };
+    const session = { id: "sess-active", ...(options?.location !== undefined ? { location: options.location } : {}) };
+    const [currentSession, setCurrentSession] = solidRuntime.createSignal<typeof session | undefined>(options?.noSession ? undefined : session);
+    const [panelOpenState, setPanelOpenState] = solidRuntime.createSignal(false);
+    const [serverConnected, setServerConnected] = solidRuntime.createSignal(true);
 
-    const ctx = {
-      id: "@agyis-labs/opencode-zero",
-      signal: new AbortController().signal,
-      add: (registry: unknown, item: unknown) => { contributions.set(registry, item); return () => contributions.delete(registry); },
-      screen: { current: () => screen },
-      sessions: { current: () => session },
-      system: { openExternal: (url: string) => { openedUrls.push(url); } },
-      client: {
+    const makeMockClient = (initialState: ZeroState) => {
+      let clientState = initialState, getStateCount = 0;
+      const clientListeners = new Map<string, (event: { readonly data: unknown }) => void>();
+      return {
+        listeners: clientListeners,
+        getStateCount: () => getStateCount,
         session: {
           create: async (input: Record<string, unknown>) => (sessionCreateCalls.push(input), { id: "sess-created-1" }),
           switchModel: async (input: Record<string, unknown>) => { sessionSwitchCalls.push(input); },
         },
         rpc: () => ({
-          getState: async () => currentState,
-          setPolicy: async (patch: Partial<ZeroPolicy>) => {
-            policyPatches.push(patch);
-            currentState = { ...currentState, policy: { ...currentState.policy, ...patch } };
-            return currentState;
+          getState: async (_i?: unknown, reqOpts?: Record<string, unknown>) => (getStateCount += 1, rpcCallOptions.push(reqOpts), clientState),
+          setPolicy: async (patch: Partial<ZeroPolicy>, reqOpts?: Record<string, unknown>) => {
+            rpcCallOptions.push(reqOpts); policyPatches.push(patch);
+            clientState = { ...clientState, policy: { ...clientState.policy, ...patch } };
+            return clientState;
           },
-          setDefaultModel: async (input: Record<string, unknown>) => {
-            defaultModelCalls.push(input);
-            currentState = { ...currentState, defaultModel: { providerID: String(input.providerID), modelID: String(input.modelID) } };
+          setDefaultModel: async (input: Record<string, unknown>, reqOpts?: Record<string, unknown>) => {
+            rpcCallOptions.push(reqOpts); defaultModelCalls.push(input);
+            clientState = { ...clientState, defaultModel: { providerID: String(input.providerID), modelID: String(input.modelID) } };
             return { providerID: String(input.providerID), modelID: String(input.modelID), appliedToSession: true };
           },
-          listCatalog: async () => ({
-            totalModels: SAMPLE_ENTRIES.length,
-            visibleModels: SAMPLE_ENTRIES.length,
-            groupBy: "flat",
-            sortBy: "context_desc",
+          listCatalog: async (_i?: unknown, reqOpts?: Record<string, unknown>) => (rpcCallOptions.push(reqOpts), {
+            totalModels: SAMPLE_ENTRIES.length, visibleModels: SAMPLE_ENTRIES.length, groupBy: "flat", sortBy: "context_desc",
             groups: [{ id: "all", label: "All Models", axis: "flat", poolSize: SAMPLE_ENTRIES.length, bestContextLimit: 1_048_576, lowestEffectiveCost: 0, entries: SAMPLE_ENTRIES }],
           }),
-          listProviders: async () => ({ schemaVersion: "1.2.0", updatedAt: "2026-04-01T00:00:00Z", providers: SAMPLE_PROVIDERS }),
-          clearCooldown: async (input: Record<string, unknown>) => {
-            clearCooldownCalls.push(input);
-            currentState = { ...currentState, activeCooldowns: [] };
+          listProviders: async (_i?: unknown, reqOpts?: Record<string, unknown>) => (rpcCallOptions.push(reqOpts), { schemaVersion: "1.2.0", updatedAt: "2026-04-01T00:00:00Z", providers: SAMPLE_PROVIDERS }),
+          clearCooldown: async (input: Record<string, unknown>, reqOpts?: Record<string, unknown>) => {
+            rpcCallOptions.push(reqOpts); clearCooldownCalls.push(input);
+            clientState = { ...clientState, activeCooldowns: [] };
             return { clearedCount: 1, remainingCooldowns: [] };
           },
-          failoverNext: async (input: Record<string, unknown>) => (failoverCalls.push(input), { switched: true, event: SAMPLE_FAILOVER }),
-          syncRegistry: async (input: Record<string, unknown>) => {
-            syncCalls.push(input);
+          failoverNext: async (input: Record<string, unknown>, reqOpts?: Record<string, unknown>) => (rpcCallOptions.push(reqOpts), failoverCalls.push(input), { switched: true, event: SAMPLE_FAILOVER }),
+          syncRegistry: async (input: Record<string, unknown>, reqOpts?: Record<string, unknown>) => {
+            rpcCallOptions.push(reqOpts); syncCalls.push(input);
             if (options?.failSync === true) throw new Error("network unavailable");
             return { updated: true, schemaVersion: "1.3.0", updatedAt: "2026-04-02T00:00:00Z", source: "remote", providerCount: 21, familyCount: 53 };
           },
-          events: {
-            on: (name: string, cb: (event: { readonly data: unknown }) => void) => { listeners.set(name, cb); return () => listeners.delete(name); },
-          },
+          events: { on: (name: string, cb: (event: { readonly data: unknown }) => void) => (clientListeners.set(name, cb), () => clientListeners.delete(name)) },
         }),
+      };
+    };
+
+    const initialClient = makeMockClient(options?.state ?? makeState());
+    const [activeClient, setActiveClient] = solidRuntime.createSignal(initialClient);
+    const ctx = {
+      id: "@agyis-labs/opencode-zero", signal: new AbortController().signal,
+      add: (registry: unknown, item: unknown) => {
+        contributions.set(registry, item);
+        const list = contributionLists.get(registry) ?? [];
+        list.push(item); contributionLists.set(registry, list);
+        return () => { contributions.delete(registry); const idx = list.indexOf(item); if (idx >= 0) list.splice(idx, 1); };
       },
+      screen: { current: () => (currentSession() !== undefined ? screen : undefined) },
+      sessions: { current: () => currentSession() },
+      servers: { list: () => (options?.emptyServers ? [] : ["sidecar"]), get: (id: string) => (id === "sidecar" ? { id: "sidecar", connected: serverConnected(), client: activeClient() } : undefined) },
+      system: { openExternal: (url: string) => { openedUrls.push(url); } },
+      get client() { return activeClient(); },
       dialogs: { open: (renderFn: (handle: { readonly close: () => void }) => unknown) => (dialogRenderers.push(renderFn), { close: () => undefined }) },
-      layout: { settings: (id: string) => { settingsOpened.push(id); } },
+      layout: {
+        settings: (id: string) => { settingsOpened.push(id); },
+        open: (key: string, targetSession: unknown, openOpts?: unknown) => { layoutOpenCalls.push({ key, session: targetSession, options: openOpts }); },
+        state: () => (panelOpenState() ? "visible" : "closed"),
+      },
       toast: { show: (toast: { readonly title: string; readonly description?: string }) => (toasts.push(toast), { dismiss: () => undefined }) },
       ui,
     };
-
     return {
-      ctx, screen, session, contributions, listeners, dialogRenderers,
-      policyPatches, defaultModelCalls, clearCooldownCalls, failoverCalls, syncCalls,
-      composerSetModelCalls, sessionSwitchCalls, sessionCreateCalls, openedUrls, settingsOpened, toasts,
+      ctx, screen, session, contributions, contributionLists, listeners: initialClient.listeners, dialogRenderers,
+      policyPatches, defaultModelCalls, clearCooldownCalls, failoverCalls, syncCalls, rpcCallOptions,
+      composerSetModelCalls, sessionSwitchCalls, sessionCreateCalls, layoutOpenCalls, openedUrls, settingsOpened, toasts,
+      makeMockClient, setActiveClient, setCurrentSession, setPanelOpenState, setServerConnected, initialClient,
     };
   }
 
@@ -642,8 +610,11 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     expect(host.policyPatches[0]).toEqual({ enabled: false });
     pillView.rows?.find((r) => r.id === "open-settings")?.run?.();
     expect(host.settingsOpened).toEqual(["zero"]);
+    pillView.rows?.find((r) => r.id === "open-panel")?.run?.();
+    expect(host.layoutOpenCalls[0]).toEqual({ key: "@agyis-labs/opencode-zero:workspace", session: host.session, options: { tab: "open" } });
 
-    const cmd = host.contributions.get(tokens.Command) as { readonly bind?: string; readonly slash?: { readonly name: string }; readonly run: () => void };
+    const commands = (host.contributionLists.get(tokens.Command) ?? []) as Array<{ readonly id: string; readonly bind?: string; readonly slash?: { readonly name: string }; readonly run: () => void }>;
+    const cmd = commands.find((c) => c.id === "zero")!;
     expect(cmd.bind).toBe("mod+shift+z");
     expect(cmd.slash?.name).toBe("zero");
     cmd.run();
@@ -672,28 +643,18 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     expect(closedByButton).toBe(2);
     dialogMount.dispose();
 
-    const settingsDef = host.contributions.get(tokens.SettingsPage) as {
-      readonly id: string;
-      readonly entries: ReadonlyArray<{ readonly id: string }>;
-      readonly render: (i: Record<string, unknown>) => unknown;
-    };
+    const settingsDef = host.contributions.get(tokens.SettingsPage) as { readonly id: string; readonly entries: ReadonlyArray<{ readonly id: string }>; readonly render: (i: Record<string, unknown>) => unknown };
     expect(settingsDef.id).toBe("zero");
     expect(settingsDef.entries.length).toBeGreaterThanOrEqual(12);
 
     const settingsMount = mountInDom(() => settingsDef.render({}));
     const expectedSwitches: ReadonlyArray<readonly [string, keyof ZeroPolicy]> = [
-      ["Enable Zero-Bill Policy", "enabled"],
-      ["Strict $0 (Hide Billable Models)", "hideBillable"],
-      ["Tools Required", "requireTools"],
-      ["Include Free Sandboxes", "includeFreeSandboxes"],
-      ["Include Plan-Included", "includePlanIncluded"],
-      ["Include Unbilled / Local", "includeUnbilled"],
-      ["Include Free Promotions", "includeFreePromos"],
-      ["Hide Broken Traps", "hideBrokenTraps"],
-      ["Hide Discontinued Traps", "hideDiscontinued"],
-      ["Hide Privacy & Policy Caveats", "hidePrivacyCaveats"],
-      ["Auto-Failover on HTTP 429", "autoFailoverOn429"],
-      ["Offline Mode", "offlineMode"],
+      ["Enable Zero-Bill Policy", "enabled"], ["Strict $0 (Hide Billable Models)", "hideBillable"],
+      ["Tools Required", "requireTools"], ["Include Free Sandboxes", "includeFreeSandboxes"],
+      ["Include Plan-Included", "includePlanIncluded"], ["Include Unbilled / Local", "includeUnbilled"],
+      ["Include Free Promotions", "includeFreePromos"], ["Hide Broken Traps", "hideBrokenTraps"],
+      ["Hide Discontinued Traps", "hideDiscontinued"], ["Hide Privacy & Policy Caveats", "hidePrivacyCaveats"],
+      ["Auto-Failover on HTTP 429", "autoFailoverOn429"], ["Offline Mode", "offlineMode"],
     ];
 
     for (const [label, key] of expectedSwitches) {
@@ -708,15 +669,13 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
     }
 
     const ceilingSelect = settingsMount.root.querySelector('select[aria-label="Ultra-Cheap Price Ceiling"]') as HTMLSelectElement;
-    ceilingSelect.value = "0.25";
-    ceilingSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+    ceilingSelect.value = "0.25"; ceilingSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
     await flushMicrotasks();
     expect(host.policyPatches[host.policyPatches.length - 1]).toEqual({ priceCeiling: "0.25" });
 
     clickButtonByText(settingsMount.root, "Sync Registry Now");
     await flushMicrotasks();
     expect(host.syncCalls).toEqual([{ force: true }]);
-
     settingsMount.dispose();
     if (typeof cleanup === "function") cleanup();
   });
@@ -729,12 +688,113 @@ describe("Mounted Desktop GUI Cockpit (dist/gui-experimental.cjs + solid-js/web 
 
     const settingsDef = host.contributions.get(tokens.SettingsPage) as { readonly render: (i: Record<string, unknown>) => unknown };
     const { root, dispose } = mountInDom(() => settingsDef.render({}));
-
     clickButtonByText(root, "Sync Registry Now");
     await flushMicrotasks();
     expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain("Registry sync failed: network unavailable");
-
     dispose();
     if (typeof cleanup === "function") cleanup();
+  });
+
+  test("TitlebarItem, window.bottom Slot on New Session, MenuItem session.panel, Command zero.panel, and location RPC options", async () => {
+    const { plugin, tokens } = loadGuiPlugin();
+    const host = createInteractiveHost({ noSession: true, location: { directory: "/repo/app" } });
+    const cleanup = plugin.setup(host.ctx);
+    await flushMicrotasks();
+
+    const titlebarGetter = host.contributions.get(tokens.TitlebarItem) as () => { readonly id: string; readonly label: string; readonly icon?: string; readonly pressed?: boolean; readonly run?: () => void };
+    const tbView = titlebarGetter();
+    expect(tbView).toMatchObject({ id: "zero-status", icon: "models", pressed: true });
+    expect(tbView.label).toContain("$0 · 3/3");
+    tbView.run?.();
+    expect(host.dialogRenderers.length).toBe(1);
+
+    const slotDef = host.contributions.get(tokens.Slot) as { readonly at: string; readonly order?: number; readonly render: (i: Record<string, never>) => unknown };
+    expect(slotDef.at).toBe("window.bottom");
+    expect(slotDef.order).toBe(10);
+    const slotMount = mountInDom(() => slotDef.render({}));
+    const barEl = slotMount.root.querySelector('[data-testid="zero-window-bottom-bar"]');
+    expect(barEl).not.toBeNull();
+    expect(barEl?.textContent ?? "").toContain("Default: openrouter/google/gemma-4-31b-it:free");
+    expect(barEl?.textContent ?? "").toContain("1 cooldown");
+    clickButtonByText(slotMount.root, "Open Zero Picker (/zero)");
+    expect(host.dialogRenderers.length).toBe(2);
+    clickButtonByText(slotMount.root, "Disable $0 Filter");
+    await flushMicrotasks();
+    expect(host.policyPatches[0]).toEqual({ enabled: false });
+    host.initialClient.listeners.get("stateChanged")?.({ data: { state: makeState({ activeCooldowns: [] }) } });
+    expect(barEl?.textContent ?? "").not.toContain("cooldown");
+    clickButtonByText(slotMount.root, "Settings");
+    expect(host.settingsOpened).toEqual(["zero"]);
+    clickButtonByText(slotMount.root, "Sync Registry");
+    await flushMicrotasks();
+    expect(host.syncCalls).toEqual([{ force: true }]);
+
+    const commands = (host.contributionLists.get(tokens.Command) ?? []) as Array<{ readonly id: string; readonly slash?: { readonly name: string }; readonly run: () => void }>;
+    const panelCmd = commands.find((c) => c.id === "zero.panel")!;
+    expect(panelCmd.slash?.name).toBe("zero-panel");
+    panelCmd.run();
+    expect(host.dialogRenderers.length).toBe(3);
+
+    host.setCurrentSession(host.session);
+    expect(slotMount.root.querySelector('[data-testid="zero-window-bottom-bar"]')).toBeNull();
+
+    const menuGetter = host.contributions.get(tokens.MenuItem) as () => { readonly menu: string; readonly id: string; readonly keybind?: string; readonly opened?: boolean; readonly run: () => void };
+    expect(menuGetter()).toMatchObject({ menu: "session.panel", id: "zero-panel", keybind: "zero.panel" });
+    expect("opened" in menuGetter()).toBe(false);
+    host.setPanelOpenState(true);
+    expect(menuGetter().opened).toBe(true);
+
+    menuGetter().run(); panelCmd.run();
+    expect(host.layoutOpenCalls).toEqual([
+      { key: "@agyis-labs/opencode-zero:workspace", session: host.session, options: { tab: "open" } },
+      { key: "@agyis-labs/opencode-zero:workspace", session: host.session, options: { tab: "open" } },
+    ]);
+    slotMount.dispose();
+    if (typeof cleanup === "function") cleanup();
+  });
+
+  test("stale ctx.client / server restart re-subscribes listeners, passes session location, and avoids ComposerPill refresh loops", async () => {
+    const { plugin, tokens } = loadGuiPlugin();
+    const staleState = makeState({ policy: { ...DEFAULT_ZERO_POLICY, enabled: false }, totalModels: 2616, visibleModels: 2616, activeCooldowns: [] });
+    const host = createInteractiveHost({ state: staleState, location: { directory: "/repo/zero" } });
+    const cleanup = plugin.setup(host.ctx);
+    await flushMicrotasks();
+
+    expect(host.rpcCallOptions.some((o) => (o?.location as { readonly directory?: string } | undefined)?.directory === "/repo/zero")).toBe(true);
+    const titlebarGetter = host.contributions.get(tokens.TitlebarItem) as () => { readonly label: string };
+    expect(titlebarGetter().label).toBe("Zero Off · 2616/2616");
+
+    const restartedState = makeState({ policy: { ...DEFAULT_ZERO_POLICY, enabled: true }, totalModels: 42, visibleModels: 18, activeCooldowns: [] });
+    const nextClient = host.makeMockClient(restartedState);
+    host.setServerConnected(false);
+    host.setActiveClient(nextClient);
+    host.setServerConnected(true);
+    await flushMicrotasks();
+
+    expect(host.initialClient.listeners.size).toBe(0);
+    expect(nextClient.listeners.size).toBe(2);
+    expect(nextClient.getStateCount()).toBe(1);
+    expect(titlebarGetter().label).toBe("$0 · 18/42");
+
+    nextClient.listeners.get("stateChanged")?.({ data: { state: makeState({ totalModels: 50, visibleModels: 20, activeCooldowns: [] }) } });
+    await flushMicrotasks();
+    expect(titlebarGetter().label).toBe("$0 · 20/50");
+    nextClient.listeners.get("failoverTriggered")?.({ data: { event: SAMPLE_FAILOVER } });
+    expect(host.toasts.some((t) => t.title === "Zero 429 Failover")).toBe(true);
+
+    const zeroClient = host.makeMockClient(makeState({ totalModels: 0, visibleModels: 0, activeCooldowns: [] }));
+    host.setActiveClient(zeroClient);
+    await flushMicrotasks();
+    const pillDef = host.contributions.get(tokens.ComposerPill) as { readonly show: (i: Record<string, unknown>) => { readonly label: string } };
+    pillDef.show({ screen: host.screen, session: host.session });
+    await flushMicrotasks();
+    expect(zeroClient.getStateCount()).toBeLessThanOrEqual(2);
+    if (typeof cleanup === "function") cleanup();
+
+    const emptyServersHost = createInteractiveHost({ emptyServers: true });
+    const cleanupEmpty = plugin.setup(emptyServersHost.ctx);
+    await flushMicrotasks();
+    expect(emptyServersHost.initialClient.getStateCount()).toBe(1);
+    if (typeof cleanupEmpty === "function") cleanupEmpty();
   });
 });

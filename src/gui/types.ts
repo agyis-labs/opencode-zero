@@ -3,6 +3,7 @@ import type {
   ComposerPillTone,
   ComposerPillView,
   Context,
+  TitlebarItem,
 } from "@opencode/plugin/gui";
 import {
   DEFAULT_ZERO_POLICY,
@@ -238,10 +239,31 @@ export interface ComposerPillInput {
   readonly activeEntry?: CatalogEntry | undefined;
   readonly onOpenDialog: () => void;
   readonly onTogglePolicy: () => void;
+  readonly onOpenSidePanel?: (() => void) | undefined;
   readonly onSyncRegistry: () => void;
   readonly onOpenSettings: () => void;
   readonly onFailoverNext?: (() => void) | undefined;
   readonly onClearCooldowns?: (() => void) | undefined;
+}
+
+export function buildTitlebarItemView(
+  state: ZeroState,
+  busy: boolean,
+  onOpenDialog: () => void,
+): TitlebarItem {
+  const cooldownCount = state.activeCooldowns.length;
+  const cdPart = cooldownCount > 0 ? ` · ${cooldownCount} cd` : "";
+  const prefix = state.policy.enabled ? "$0" : "Zero Off";
+  const statusText = state.policy.enabled ? "$0 Filter Active" : "$0 Filter Off";
+  return {
+    id: "zero-status",
+    label: `${prefix} · ${state.visibleModels}/${state.totalModels}${cdPart}`,
+    title: `OpenCode Zero (${statusText}) — ${state.visibleModels}/${state.totalModels} models`,
+    icon: "models",
+    busy,
+    pressed: state.policy.enabled,
+    run: onOpenDialog,
+  };
 }
 
 export function buildComposerPillView(input: ComposerPillInput): ComposerPillView {
@@ -280,6 +302,15 @@ export function buildComposerPillView(input: ComposerPillInput): ComposerPillVie
       run: input.onTogglePolicy,
     },
   ];
+
+  if (input.onOpenSidePanel !== undefined) {
+    rows.push({
+      id: "open-panel",
+      label: "Open Explorer Side Panel",
+      icon: "models",
+      run: input.onOpenSidePanel,
+    });
+  }
 
   if (input.onFailoverNext !== undefined) {
     rows.push({
